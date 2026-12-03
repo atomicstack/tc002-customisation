@@ -224,16 +224,12 @@ normal firmware builds embed the checked-in artifacts and do not require python 
 - **no tls**: zig 0.17's std has a tls client but no server, and no tls library is vendored. only the
   plaintext profile ships; status reports `transport: plaintext`; an mqtt `tls: true` setting stays
   disconnected instead of falling back. tokens are exposed to anyone on the lan path.
-- **two small files exist only because zig 0.17 left a hole.** `src/sys/panic.zig` re-exports
-  `std.debug.simple_panic` and replaces the one function in it that does not compile (0.17.0's
-  `unexpectedErrorCode` discards an error value, which 0.17 made an error) — without it nothing
-  targeting the device builds at all, and `std.debug.FullPanic`, the sanctioned alternative,
-  formats its messages and would pull std.fmt into six size-audited binaries. 0.17.1 fixed that
-  function, so `panic.zig` could now go back to being a plain re-export; it is left as it is
-  until the binaries have been measured without it. `src/repeat.zig` is
+- **one small file exists only because zig 0.17 left a hole.** (there were two: `src/sys/panic.zig`
+  replaced a function in `std.debug.simple_panic` that 0.17.0 could not compile. 0.17.1 fixed it,
+  the binaries use `std.debug.simple_panic` directly again, and the file is gone.) `src/repeat.zig` is
   a comptime string repeater: 0.17 removed `**`, `@splat` replaces it for a single element, and
   nothing replaces it for a longer unit (`"ab" ** 32`, which is how the token tests are written).
-  **delete the first as soon as a zig release fixes simple_panic**; the second is permanent.
+  it is permanent.
 - **relay through the supervisor** instead of a netd→renderer channel: one fewer descriptor to pass
   across renderer restarts; the supervisor forwards typed messages and parses no http or mqtt.
 - **`std.json` for bodies** (validated utf-8, strict fields) rather than a hand parser: costs code

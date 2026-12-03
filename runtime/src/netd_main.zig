@@ -42,8 +42,7 @@ const linux = std.os.linux;
 
 /// no symbolised stack traces on the device: a panic prints its message and exits. this keeps the
 /// dwarf unwinder and its tables out of the binary (it more than halves .text).
-// simple_panic, with the one function 0.17.0 cannot compile replaced
-pub const panic = @import("sys/panic.zig");
+pub const panic = std.debug.simple_panic;
 /// and no segfault handler: it would drag the dwarf unwinder back in. nor its signal stack, which
 /// only that handler runs on: netd is built with threads (the tls handshake worker), so std's
 /// default 256 kib stack became thread-local storage, resident in every thread for nothing.

@@ -26,8 +26,7 @@ const store = @import("sound/store.zig");
 const wav = @import("sound/wav.zig");
 const vendor = @import("sound/vendor.zig");
 
-// simple_panic, with the one function 0.17.0 cannot compile replaced
-pub const panic = @import("sys/panic.zig");
+pub const panic = std.debug.simple_panic;
 pub const std_options: std.Options = .{ .enable_segfault_handler = false };
 
 const supervisor_fd: sys.Fd = 3;

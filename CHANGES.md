@@ -4,6 +4,14 @@ what each release of the custom runtime brought, newest first. the headline is t
 the rest is what it took. every release gets a section here before it is cut: `tc002-mkrelease.sh`
 refuses a version this file does not know. the github releases carry the same notes at length.
 
+## unreleased
+
+- **`src/sys/panic.zig` is gone.** it replaced one function of `std.debug.simple_panic` that
+  zig 0.17.0 could not compile. 0.17.1 can, so every binary uses `std.debug.simple_panic`
+  directly again; they come out within 16 bytes of what they were. `build.zig.zon` now names
+  0.17.1 as the minimum zig (it still said 0.16.0), and the readme names v0.3.8 as the latest
+  release (it still said v0.3.6).
+
 ## v0.3.8 — mqtt over tls, and a script engine that holds up (2026-12-03)
 
 the largest part of this release is a review of the berry script engine that began with

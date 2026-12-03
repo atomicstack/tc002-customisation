@@ -11,8 +11,7 @@ const sys = @import("sys/linux.zig");
 const log = @import("sys/log.zig");
 const mi = @import("sound/mi.zig");
 
-// simple_panic, with the one function 0.17.0 cannot compile replaced
-pub const panic = @import("sys/panic.zig");
+pub const panic = std.debug.simple_panic;
 pub const std_options: std.Options = .{ .enable_segfault_handler = false };
 
 /// the 52 bytes `media::SoundDevice::init` builds, copied rather than interpreted

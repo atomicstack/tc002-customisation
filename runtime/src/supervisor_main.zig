@@ -46,8 +46,7 @@ const linux = std.os.linux;
 
 /// no symbolised stack traces on the device: a panic prints its message and exits. this keeps the
 /// dwarf unwinder and its tables out of the binary (it more than halves .text).
-// simple_panic, with the one function 0.17.0 cannot compile replaced
-pub const panic = @import("sys/panic.zig");
+pub const panic = std.debug.simple_panic;
 /// and no segfault handler: it would drag the dwarf unwinder back in.
 pub const std_options: std.Options = .{ .enable_segfault_handler = false };
 

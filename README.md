@@ -26,10 +26,10 @@ note: this is beta software and changes to APIs / logic / file formats have the
 potential to break between commits. [`CHANGES.md`](CHANGES.md) says what each
 release brought. patches welcome 🫠
 
-the latest release is **v0.3.6**, a twelve-hour clock built with zig 0.17: the
-clock can count `12h` as well as `24h`, the night schedule eases its brightness
-in over two seconds instead of stepping, notification names run to 255
-characters, and `tc002-ntp-patch.py` patches both stock app builds seen so far.
+the latest release is **v0.3.8**, mqtt over tls and a script engine that holds
+up: the broker connection can be tls, checked against a ca you install, and a
+review of the berry script engine closed every way found for a stored script
+to stop it, hang it or reach its memory. it is built with zig 0.17.1.
 
 ### for the stock firmware
 
