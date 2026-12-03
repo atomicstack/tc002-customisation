@@ -636,16 +636,8 @@ static int m_init(bvm *vm)
     }
     
     if (argc > 1 && be_iscomptr(vm, 2)) {
-        if (size_arg) {
-            attr.len = (size_arg < 0) ? -size_arg : size_arg;
-            attr.bufptr = be_tocomptr(vm, 2);
-            attr.fixed = btrue;
-            attr.mapped = btrue;
-            m_write_attributes(vm, 1, &attr);   /* write attributes back to instance */
-            be_return_nil(vm);
-        } else {
-            be_raise(vm, "value_error", "size is required");
-        }
+        /* tc002: upstream maps `size` bytes at the given address as this buffer. refused. */
+        be_raise(vm, "internal_error", "bytes cannot be mapped onto an address here");
     }
     if (size_arg == 0) { size_arg = BYTES_DEFAULT_SIZE; }   /* if not specified, use default size */
 
@@ -1616,9 +1608,10 @@ static int m_fromhex(bvm *vm)
  */
 static int m_buffer(bvm *vm)
 {
-    buf_impl attr = m_read_attributes(vm, 1);
-    be_pushcomptr(vm, attr.bufptr);
-    be_return(vm);
+    /* tc002: refused. this was the one place a script could get an address from, and with
+     * one the vm let it read and write anywhere in the process. see vendor/berry/README.md. */
+    be_raise(vm, "internal_error", "bytes has no address here");
+    be_return_nil(vm);
 }
 
 /*
@@ -1658,21 +1651,8 @@ static int m_is_readonly(bvm *vm)
  */
 static int m_change_buffer(bvm *vm)
 {
-    int argc = be_top(vm);
-    if (argc >= 2 && be_iscomptr(vm, 2)) {
-        buf_impl attr = m_read_attributes(vm, 1);
-        if (attr.solidified) {
-            be_raise(vm, "value_error", BYTES_READ_ONLY_MESSAGE);
-        }
-        if (!attr.mapped) {
-            be_raise(vm, "type_error", "bytes() object must be mapped");
-        }
-        attr.bufptr = be_tocomptr(vm, 2);
-        m_write_attributes(vm, 1, &attr);   /* write attributes back to instance */
-        be_pushcomptr(vm, attr.bufptr);
-        be_return(vm);
-    }
-    be_raise(vm, "type_error", "operand must be a comptr");
+    /* tc002: refused, with _buffer() above: it pointed a mapped buffer at any address */
+    be_raise(vm, "internal_error", "bytes has no address here");
     be_return_nil(vm);
 }
 

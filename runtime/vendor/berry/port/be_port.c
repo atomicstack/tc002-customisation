@@ -15,8 +15,11 @@ BERRY_API void be_writebuffer(const char *buffer, size_t length)
 
 BERRY_API char* be_readstring(char *buffer, size_t size)
 {
-    (void)buffer; (void)size;
-    return NULL; /* no console: berryd has none and the harness never asks */
+    /* no console: berryd has none. `input()` pushes the buffer as a string whether or not
+     * anything was read into it, so it is left holding an empty one rather than whatever the
+     * allocator handed over */
+    if (size > 0) buffer[0] = '\0';
+    return NULL;
 }
 
 void* be_fopen(const char *filename, const char *modes)

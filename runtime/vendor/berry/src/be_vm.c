@@ -65,6 +65,21 @@
   #define VM_HEARTBEAT()
 #endif
 
+/* tc002: the heartbeat above counts instructions, and a call to a native function is one
+ * instruction however long the function runs: a loop around `l.tostring()` on a long list ran
+ * for 27 s against a 1 s budget before the count came round. so the hook is also visited once
+ * every 64 native calls. it is called after the native has returned, where a throw unwinds
+ * exactly as one raised by the native itself would. */
+#if BE_USE_PERF_COUNTERS
+  static unsigned tc002_native_calls;
+  #define NATIVE_HEARTBEAT() \
+    if ((++tc002_native_calls & 63) == 0 && vm->obshook != NULL) { \
+        (*vm->obshook)(vm, BE_OBS_VM_HEARTBEAT, vm->counter_ins); \
+    }
+#else
+  #define NATIVE_HEARTBEAT()
+#endif
+
 #define vm_exec_loop() \
     loop: \
         DEBUG_HOOK(); \
@@ -680,11 +695,7 @@ newframe: /* a new call frame */
                 var_setstr(dst, s);
             } else if (var_isinstance(a)) {
                 ins_binop(vm, "+", ins);
-            } else if (var_iscomptr(a) && var_isint(b)) {
-                uint8_t * p = (uint8_t*) var_toobj(a);
-                p += var_toint(b);
-                var_setcomptr(dst, p);
-            } else {
+            } else { /* tc002: no arithmetic on a comptr; upstream moved the pointer */
                 binop_error(vm, "+", a, b);
             }
             dispatch();
@@ -698,11 +709,7 @@ newframe: /* a new call frame */
                 var_setreal(dst, x - y);
             } else if (var_isinstance(a)) {
                 ins_binop(vm, "-", ins);
-            } else if (var_iscomptr(a) && var_isint(b)) {
-                uint8_t * p = (uint8_t*) var_toobj(a);
-                p -= var_toint(b);
-                var_setcomptr(dst, p);
-            } else {
+            } else { /* tc002: no arithmetic on a comptr; upstream moved the pointer */
                 binop_error(vm, "-", a, b);
             }
             dispatch();
@@ -1058,10 +1065,7 @@ newframe: /* a new call frame */
                 bstring *s = be_strindex(vm, var_tostr(b), c);
                 reg = vm->reg;
                 var_setstr(RA(), s);
-            } else if (var_iscomptr(b) && var_isint(c)) {
-                uint8_t * p = var_toobj(b);
-                var_setint(RA(), p[var_toint(c)]);
-            } else {
+            } else { /* tc002: no indexing a comptr; upstream read the byte at p[i] */
                 vm_error(vm, "type_error",
                     "value '%s' does not support subscriptable",
                     be_vtype2str(b));
@@ -1081,10 +1085,7 @@ newframe: /* a new call frame */
                 be_dofunc(vm, top, 3); /* call method 'setitem' */
                 vm->top -= 4;
                 reg = vm->reg;
-            } else if (var_iscomptr(a) && var_isint(b) && var_isint(c)) {
-                uint8_t * p = var_toobj(a);
-                p[var_toint(b)] = var_toint(c);
-            } else {
+            } else { /* tc002: no indexing a comptr; upstream wrote the byte at p[i] */
                 vm_error(vm, "type_error",
                     "value '%s' does not support index assignment",
                     be_vtype2str(a));
@@ -1227,6 +1228,7 @@ newframe: /* a new call frame */
                 push_native(vm, var, argc, mode);
                 f->f(vm); /* call C primitive function */
                 ret_native(vm);
+                NATIVE_HEARTBEAT();
                 break;
             }
             case BE_NTVFUNC: {
@@ -1234,6 +1236,7 @@ newframe: /* a new call frame */
                 push_native(vm, var, argc, mode);
                 f(vm); /* call C primitive function */
                 ret_native(vm);
+                NATIVE_HEARTBEAT();
                 break;
             }
             case BE_CTYPE_FUNC: {

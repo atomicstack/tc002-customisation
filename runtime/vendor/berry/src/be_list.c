@@ -142,16 +142,21 @@ void be_list_resize(bvm *vm, blist *list, int count)
     }
     if (count != list->count) {
         int newcap = be_nextsize(count);
+        bvalue *v, *end;
         if (newcap > list->capacity) {
-            bvalue *v, *end;
             list->data = be_realloc(vm, list->data,
                 datasize(list->capacity), datasize(newcap));
             list->capacity = newcap;
-            v = list->data + list->count;
-            end = list->data + count;
-            while (v < end) {
-                var_setnil(v++);
-            }
+        }
+        /* tc002: upstream cleared the new slots only inside the branch above, when it had to
+         * allocate. a list that shrank and then grew back within its capacity got its old
+         * values back, and the collector had been free to release what they pointed at in
+         * between: the script was handed dangling objects. every slot a resize exposes is
+         * cleared, whether or not the storage moved. */
+        v = list->data + list->count;
+        end = list->data + count;
+        while (v < end) {
+            var_setnil(v++);
         }
         list->count = count;
     }

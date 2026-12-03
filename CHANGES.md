@@ -59,6 +59,22 @@ refuses a version this file does not know. the github releases carry the same no
   walk a thousand million pixels to draw 832. sizes are computed in 32 bits now and the loops
   visit only what is on the panel.
 
+- **a script can no longer read or write the script engine's memory.** upstream berry gives a
+  script the address of a `bytes` buffer (`_buffer()`) and lets it read and write through any
+  address, which was every byte of `tc002-berryd` to anyone who could store a script: found in
+  the 14 october audit and still open until now. those calls raise in the vendored copy, and the
+  vm's pointer arithmetic is removed. a second way in is closed with it: a list that shrank and
+  then grew back (`l.resize(0)` then `l.resize(8)`) got its old values back after the garbage
+  collector had freed them.
+
+- **the watchdog also stops a handler that spends its time inside built-in functions.** it
+  counted instructions, and a call to a built-in is one instruction however long it runs, so a
+  loop around `l.tostring()` or `json.dump(l)` on a long list could run for many seconds past
+  `berry.handler_ms`. the deadline is now checked every 64 built-in calls as well.
+
+- **`input()` returns an empty string.** there is no console; it used to return whatever was in
+  the memory it had allocated for the answer.
+
 - **`berry eval` of an object can no longer kill or hang the script engine.** the result was
   turned into text outside any protection and after the watchdog was disarmed, and for an object
   that means running its own `tostring()`. one that raised aborted `tc002-berryd`; one that

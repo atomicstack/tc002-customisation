@@ -362,7 +362,8 @@ gate separately.
 | bound | mechanism |
 |---|---|
 | memory | one fixed arena (`berry.heap_kb`, default 256 kb). full, and berry raises; nothing else on the device notices |
-| cpu | berry's observability hook fires every 2¹⁵ instructions — about 3.9 ms here — and stops a handler past `berry.handler_ms` (default 100 ms). a script cannot catch this: it is not an exception, so `try … except ..` does not see it and the handler ends there |
+| cpu | berry's observability hook fires every 2¹⁵ instructions — about 3.9 ms here — and stops a handler past `berry.handler_ms` (default 100 ms). the hook is also visited every 64 calls to a native function, since one such call is a single instruction however long it runs. a script cannot catch this: it is not an exception, so `try … except ..` does not see it and the handler ends there |
+| the process's own memory | upstream berry hands a script the address of a `bytes` buffer and lets it do arithmetic on, read through and write through any address. that is removed in the vendored copy: `_buffer()`, `_change_buffer()` and `bytes(address, size)` raise, and the vm has no pointer arithmetic. every other bound in this table depends on this one. the patches are listed in `runtime/vendor/berry/README.md` |
 | a wedged vm | berryd reports every second; two seconds of silence and the supervisor kills and restarts it. a script looping forever leaves the process alive and silent, so silence is the only signal there is |
 | a dead script mid-animation | every stream frame carries `frame_timeout_ms`; the panel clears itself |
 | the network | berryd holds no network descriptor: it cannot bind, connect or resolve |

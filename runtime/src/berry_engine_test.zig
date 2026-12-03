@@ -240,3 +240,19 @@ test "true and false are accepted where a script says yes or no" {
     try std.testing.expect(api.doc.elements[2].body.rect.filled);
     try std.testing.expect(!api.doc.elements[3].body.rect.filled);
 }
+
+test "the watchdog stops a handler that spends its time inside native calls" {
+    var vm = try start(
+        \\def _busy(a) while true tc002.brightness(50) end end
+    );
+    defer vm.deinit();
+    berry.clock = steppingClock;
+    defer berry.clock = null;
+    // the fake clock moves a millisecond each time the watchdog looks at it, so a 50 ms budget
+    // is fifty looks. berry looks every 2^15 instructions, and a native call is one instruction
+    // however long it takes: this loop used to make well over a hundred thousand calls before
+    // the fiftieth look. it is also looked at every few native calls now.
+    const before = api.calls;
+    try std.testing.expect(std.mem.startsWith(u8, failure(&vm, "_busy", &one), "timeout"));
+    try std.testing.expect(api.calls - before < 10_000);
+}
