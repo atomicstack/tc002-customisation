@@ -196,21 +196,26 @@ pub fn main(init: std.process.Init) !void {
         berry_api.emit = record;
         berry_api.doc = .{};
         berry_api.register(&vm);
-        if (vm.run("prelude", berry_api.prelude) != .ok) {
-            std.debug.print("  {s}: the prelude would not run: {s}\n", .{ name, vm.errorText() });
+        var prelude_buf: [256]u8 = undefined;
+        var message_buf: [512]u8 = undefined;
+        var shaken_buf: [512]u8 = undefined;
+        const prelude_status = vm.run("prelude", berry_api.prelude);
+        if (prelude_status != .ok) {
+            std.debug.print("  {s}: the prelude would not run: {s}\n", .{ name, vm.failureText(prelude_status, &prelude_buf) });
             failed += 1;
             vm.deinit();
             continue;
         }
         const status = vm.runFor(name, source, fixture_budget_ns);
-        const message = if (status != .ok) vm.errorText() else "";
+        const message = vm.failureText(status, &message_buf);
 
         // the prelude catches a raising handler rather than letting it out, so the only evidence
         // is what it printed. that is the thing to look for: silence here is the pass.
         var shaken: ?[]const u8 = null;
         if (exercise and status == .ok and !must_fail) {
-            if (vm.runFor("exercise", exercise_source, exercise_budget_ns) != .ok) {
-                shaken = vm.errorText();
+            const exercised = vm.runFor("exercise", exercise_source, exercise_budget_ns);
+            if (exercised != .ok) {
+                shaken = vm.failureText(exercised, &shaken_buf);
             } else if (std.mem.indexOf(u8, captured(), "handler for ") != null) {
                 shaken = "a handler raised while it was being exercised";
             } else if (std.mem.indexOf(u8, captured(), "timer failed:") != null) {

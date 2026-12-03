@@ -31,6 +31,10 @@ extern fn be_loadbuffer(vm: *Bvm, name: [*:0]const u8, buffer: [*]const u8, leng
 extern fn be_pcall(vm: *Bvm, argc: c_int) c_int;
 extern fn be_pop(vm: *Bvm, n: c_int) void;
 extern fn be_tostring(vm: *Bvm, index: c_int) [*:0]const u8;
+extern fn be_top(vm: *Bvm) c_int;
+extern fn be_isstring(vm: *Bvm, index: c_int) bool;
+extern fn be_isnil(vm: *Bvm, index: c_int) bool;
+extern fn be_typename(vm: *Bvm, index: c_int) [*:0]const u8;
 /// installs the watchdog hook. it lives in vendor/berry/port/be_port.c because the hook is
 /// variadic, which zig cannot define, and because its raise longjmps -- which must not cross a
 /// zig frame.
@@ -116,6 +120,10 @@ export fn tc002_berry_should_stop() c_int {
 
 pub const Vm = struct {
     handle: *Bvm,
+    /// whether the last `run` or `compile` failed before anything ran. a source that will not
+    /// parse and a script that raised leave differently shaped remains, and `failureText` has to
+    /// know which it is looking at.
+    load_failed: bool = false,
 
     /// null when the interpreter could not start, which on this device means the arena refused
     pub fn init() ?Vm {
@@ -136,6 +144,7 @@ pub const Vm = struct {
         @memcpy(name_buf[0..n], name[0..n]);
         name_buf[n] = 0;
         const loaded: Status = @fromBackingInt(@intCast(be_loadbuffer(self.handle, @ptrCast(&name_buf), source.ptr, source.len)));
+        self.load_failed = loaded != .ok;
         if (loaded != .ok) return loaded;
         return @fromBackingInt(@intCast(be_pcall(self.handle, 0)));
     }
@@ -148,6 +157,7 @@ pub const Vm = struct {
         @memcpy(name_buf[0..n], name[0..n]);
         name_buf[n] = 0;
         const st: Status = @fromBackingInt(@intCast(be_loadbuffer(self.handle, @ptrCast(&name_buf), source.ptr, source.len)));
+        self.load_failed = st != .ok;
         // a successful compile leaves the closure on the stack; nothing here wants it
         if (st == .ok) be_pop(self.handle, 1);
         return st;
@@ -161,7 +171,7 @@ pub const Vm = struct {
         return self.run(name, source);
     }
 
-    /// the message berry left on the stack after a failed `run`. only meaningful straight after one.
+    /// the value a successful `run` left on top of the stack, as berry prints it.
     pub fn errorText(self: *Vm) []const u8 {
         return std.mem.span(be_tostring(self.handle, -1));
     }
@@ -170,15 +180,61 @@ pub const Vm = struct {
     /// leaves the exception **value** at -2 and its **argument** at -1, and its own `be_dumpexcept`
     /// prints them as `value: argument`. reading -1 alone is how `raise 'nope'` came back as "nil",
     /// because a one-operand raise puts the message in the value and leaves the argument nil.
+    ///
+    /// the text is copied into `buf`, so it outlives the values it was read from.
     pub fn exceptText(self: *Vm, buf: []u8) []const u8 {
-        const value = std.mem.span(be_tostring(self.handle, -2));
-        const arg = std.mem.span(be_tostring(self.handle, -1));
-        if (arg.len == 0 or std.mem.eql(u8, arg, "nil")) return value[0..@min(value.len, buf.len)];
-        return std.fmt.bufPrint(buf, "{s}: {s}", .{ value, arg }) catch value[0..@min(value.len, buf.len)];
+        const value = self.plainText(-2);
+        const arg = self.plainText(-1);
+        if (arg.len == 0 or std.mem.eql(u8, arg, "nil")) return clip(buf, value);
+        return std.fmt.bufPrint(buf, "{s}: {s}", .{ value, arg }) catch clip(buf, value);
     }
 
-    /// drop what a failed call left behind, so the vm can be used again
-    pub fn clearError(self: *Vm) void {
-        be_pop(self.handle, 2);
+    /// what a failed call has to say for itself, whatever kind of failure it was. only an
+    /// exception leaves two values behind; running out of memory leaves **nothing**, and reading
+    /// the top of the stack then reads one of the call's own arguments -- which is how a full
+    /// heap was once logged as "a timer failed: 100", the 100 being the tick's elapsed time.
+    pub fn failureText(self: *Vm, st: Status, buf: []u8) []const u8 {
+        return switch (st) {
+            .ok => "",
+            // the parser's message is complete as it stands ("name:3: unexpected symbol"), and
+            // prefixing it with the exception's name would only say "syntax_error" in front
+            .exception => if (self.load_failed) clip(buf, self.plainText(-1)) else self.exceptText(buf),
+            .malloc_fail => "out of memory",
+            .exit => "the script called exit",
+            else => "the call failed",
+        };
+    }
+
+    /// the value at `index` as text, without running any script and without allocating. berry's
+    /// own `be_tostring` converts in place: for an instance that means calling its `tostring()`
+    /// method, and for a number it means allocating a string. neither is acceptable where this
+    /// is used, straight after a failure and outside any protected call -- a raise there has
+    /// nowhere to land and aborts the process, and the heap may be the thing that just ran out.
+    fn plainText(self: *Vm, index: c_int) []const u8 {
+        if (be_isstring(self.handle, index)) return std.mem.span(be_tostring(self.handle, index));
+        if (be_isnil(self.handle, index)) return "nil";
+        return std.mem.span(be_typename(self.handle, index));
+    }
+
+    fn clip(buf: []u8, text: []const u8) []const u8 {
+        const n = @min(text.len, buf.len);
+        @memcpy(buf[0..n], text[0..n]);
+        return buf[0..n];
+    }
+
+    /// how many values are on berry's stack. read it before a call and hand it to `settle` after.
+    pub fn top(self: *Vm) c_int {
+        return be_top(self.handle);
+    }
+
+    /// drop everything above `base`, so the stack is exactly as deep as it was when `base` was
+    /// read. this is the only way anything here cleans up after a call, because how much a call
+    /// leaves behind depends on how it ended: the return value and every argument on success, two
+    /// more on an exception, none more when memory ran out. popping a fixed count is right for
+    /// one of those and wrong for the rest -- too few leaked a slot per timer tick until the heap
+    /// was gone, and too many walks the stack pointer below its base, which nothing checks.
+    pub fn settle(self: *Vm, base: c_int) void {
+        const now = be_top(self.handle);
+        if (now > base) be_pop(self.handle, now - base);
     }
 };

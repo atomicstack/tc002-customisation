@@ -6,6 +6,16 @@ refuses a version this file does not know. the github releases carry the same no
 
 ## unreleased
 
+- **a berry script with a timer no longer stops after about 24 minutes.** every call the runtime
+  made into a script left the call's arguments on berry's stack: one slot per timer tick, four per
+  button, mqtt or ntfy event. at ten ticks a second the stack grew until it had eaten the whole
+  256 kb heap, and from then on every handler failed and the script did nothing, though the
+  runtime kept running (issue #10, found and diagnosed by dextercasey-droid). the runtime now
+  reads the stack's depth before a call and restores it afterwards, however the call ended. the
+  log line for a failed handler is right now too: a full heap said `a timer failed: 100` (the 100
+  was the tick's own argument) and now says `out of memory`, and a handler that did
+  `raise 'nope'` was logged as `nil` and now says `nope`.
+
 - **the web UI's preview caption no longer counts the pixels that differ from the panel.** it was
   a debugging figure. the comparison still runs, and `shadowNote()` in the browser's devtools
   console reports it.

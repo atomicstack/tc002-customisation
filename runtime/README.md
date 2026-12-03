@@ -53,6 +53,7 @@ zig build test-device # the tests that need the device's kernel (threads, socket
 zig build check      # elf sanity of the bootstrap: arm et_dyn, no dt_needed, has init_array
 zig build wasm       # the scene code as wasm for the console preview -> ../panel-v2/tc002-panel.wasm
 zig build test-berry # the .be fixtures in test/berry/ through the vendored interpreter, on the host
+                     # and src/berry_engine_test.zig: the zig side of a call against the same interpreter
 zig build berry-check # links the vendored interpreter for the device; not installed by default
 zig build check-scripts # the shipped scripts in scripts/berry/, run and then fired real events at
 ```

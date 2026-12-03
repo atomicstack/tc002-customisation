@@ -462,7 +462,6 @@ pub fn register(vm: *vm_mod.Vm) void {
 extern fn be_getglobal(vm: *Bvm, name: [*:0]const u8) bool;
 extern fn be_pushstring(vm: *Bvm, str: [*:0]const u8) void;
 extern fn be_pcall(vm: *Bvm, argc: c_int) c_int;
-extern fn be_pop(vm: *Bvm, n: c_int) void;
 
 test "a nul-terminated copy hands over the bytes, not the address of the pointer holding them" {
     // berry takes `[*:0]const u8`, so every string handed to it is copied and terminated first.
@@ -491,10 +490,17 @@ pub fn zcopy(buf: []u8, s: []const u8) [*:0]const u8 {
 /// here needs to pass it
 pub const Arg = union(enum) { none, int: i64, text: [*:0]const u8 };
 
-/// call a global berry function with up to three arguments, under the watchdog's deadline.
-/// returns false when the call raised, having left the message where `errorText` can find it.
-pub fn callGlobal(vm: *vm_mod.Vm, name: [*:0]const u8, args: []const Arg, budget_ns: u64) bool {
-    if (!be_getglobal(vm.handle, name)) return false;
+/// call a global berry function with these arguments, under the watchdog's deadline. returns
+/// null when the call returned, and otherwise what went wrong, copied into `err`.
+///
+/// the stack is as deep afterwards as it was before, however the call ended. `be_pcall` leaves
+/// the arguments above the return value, and what a failure adds on top depends on the failure,
+/// so nothing is counted here: the depth is read first and restored last.
+pub fn callGlobal(vm: *vm_mod.Vm, name: [*:0]const u8, args: []const Arg, budget_ns: u64, err: []u8) ?[]const u8 {
+    const base = vm.top();
+    defer vm.settle(base);
+    // be_getglobal pushes nil for a name it does not know, so this path has something to drop too
+    if (!be_getglobal(vm.handle, name)) return "no such function";
     for (args) |a| switch (a) {
         .none => be_pushnil(vm.handle),
         .int => |v| be_pushint(vm.handle, v),
@@ -503,7 +509,6 @@ pub fn callGlobal(vm: *vm_mod.Vm, name: [*:0]const u8, args: []const Arg, budget
     if (vm_mod.clock) |f| vm_mod.deadline_ns = f() + budget_ns;
     defer vm_mod.deadline_ns = 0;
     const st: vm_mod.Status = @fromBackingInt(@intCast(be_pcall(vm.handle, @intCast(args.len))));
-    if (st != .ok) return false;
-    be_pop(vm.handle, 1); // the return value; nothing here wants it
-    return true;
+    if (st == .ok) return null;
+    return vm.failureText(st, err);
 }

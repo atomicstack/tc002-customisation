@@ -347,6 +347,17 @@ pub fn build(b: *std.Build) void {
     const berry_test_step = b.step("test-berry", "run the .be fixtures through the vendored interpreter on the host");
     berry_test_step.dependOn(&run_fixtures.step);
 
+    // the zig half of the engine against the same c: the stack discipline around a call, which
+    // the fixtures cannot reach because they fire their events from inside berry.
+    const berry_engine_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("src/berry_engine_test.zig"),
+        .target = b.graph.host,
+        .optimize = .Debug,
+        .link_libc = true,
+    }) });
+    addBerry(b, berry_engine_tests.root_module);
+    berry_test_step.dependOn(&b.addRunArtifact(berry_engine_tests).step);
+
     // the scripts in scripts/berry are shipped for people to put on a device, so they get the same
     // interpreter and one thing more: a burst of the events the device really produces, fired at
     // whatever each script registered. a script that compiles but raises on the first button press

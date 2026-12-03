@@ -93,14 +93,17 @@ fn waitConfig() ?messages.BerryConfig {
 fn onScript(vm: *berry.Vm, w: messages.BerryScript, handler_ms: u16) void {
     const op: messages.BerryScript.Op = @fromBackingInt(@intCast(@min(w.op, 3)));
     const name = w.name.slice();
+    // whatever any of these leaves on berry's stack, it is gone by the time this returns
+    const base = vm.top();
+    defer vm.settle(base);
+    var text_buf: [config.text_max]u8 = undefined;
     switch (op) {
         .put => {
             const st = vm.compile(name, w.slice());
             if (st != .ok) {
-                const text = vm.errorText();
+                const text = vm.failureText(st, &text_buf);
                 log.warn("{s} will not compile: {s}", .{ name, text });
-                send(.{ .berry_result = .{ .outcome = 1, .name = w.name, .text = config.Text.init(text[0..@min(text.len, config.text_max)]) } });
-                vm.clearError();
+                send(.{ .berry_result = .{ .outcome = 1, .name = w.name, .text = config.Text.init(text) } });
                 return;
             }
             scripts.put(name, w.slice()) catch |e| {
@@ -112,9 +115,6 @@ fn onScript(vm: *berry.Vm, w: messages.BerryScript, handler_ms: u16) void {
         .delete => _ = scripts.remove(name),
         .eval => {
             const st = vm.runFor("eval", w.slice(), @as(u64, handler_ms) * std.time.ns_per_ms);
-            // a raise and a syntax error leave different shapes behind; the caller wants the
-            // message either way, because "nil" is not something anyone can act on
-            var except_buf: [config.text_max]u8 = undefined;
             const text = switch (st) {
                 // the value the snippet evaluated to. berry's own repl prints a result only when
                 // it is not nil, and "nil" is not something a caller wants shown as output.
@@ -122,15 +122,15 @@ fn onScript(vm: *berry.Vm, w: messages.BerryScript, handler_ms: u16) void {
                     const v = vm.errorText();
                     break :blk if (std.mem.eql(u8, v, "nil")) "" else v;
                 },
-                .exception => vm.exceptText(&except_buf),
-                else => vm.errorText(),
+                // a raise, a syntax error and a full heap leave different shapes behind; the
+                // caller wants the message either way
+                else => vm.failureText(st, &text_buf),
             };
             send(.{ .berry_result = .{
                 .outcome = if (st == .ok) 0 else 2,
                 .name = w.name,
                 .text = config.Text.init(text[0..@min(text.len, config.text_max)]),
             } });
-            if (st != .ok) vm.clearError();
         },
         .reload => runAutoexec(vm, handler_ms),
     }
@@ -140,12 +140,15 @@ fn onScript(vm: *berry.Vm, w: messages.BerryScript, handler_ms: u16) void {
 /// what makes a device that was power-cycled come back doing what it was told to do.
 fn runAutoexec(vm: *berry.Vm, handler_ms: u16) void {
     const source = scripts.get("autoexec") orelse return;
+    // a script's return value is left on the stack like any other, and a reload runs this again
+    const base = vm.top();
+    defer vm.settle(base);
     const st = vm.runFor("autoexec", source, @as(u64, handler_ms) * std.time.ns_per_ms);
     if (st == .ok) {
         log.info("autoexec ran, {d} bytes", .{source.len});
     } else {
-        log.warn("autoexec failed: {s}", .{vm.errorText()});
-        vm.clearError();
+        var text_buf: [config.text_max]u8 = undefined;
+        log.warn("autoexec failed: {s}", .{vm.failureText(st, &text_buf)});
     }
 }
 
@@ -172,9 +175,14 @@ pub fn main(init: std.process.Init.Minimal) u8 {
     // the natives, then the prelude that gathers them into the tc002 and panel modules
     berry_api.emit = send;
     berry_api.register(&vm);
-    if (vm.run("prelude", berry_api.prelude) != .ok) {
-        log.err("the prelude would not run: {s}", .{vm.errorText()});
-        return 1;
+    {
+        const st = vm.run("prelude", berry_api.prelude);
+        if (st != .ok) {
+            var text_buf: [config.text_max]u8 = undefined;
+            log.err("the prelude would not run: {s}", .{vm.failureText(st, &text_buf)});
+            return 1;
+        }
+        vm.settle(0); // its return value; from here on the stack is empty between calls
     }
     log.info("berry up: {d} kb of heap, {d} ms per handler", .{ cfg.heap_kb, cfg.handler_ms });
     report();
@@ -196,6 +204,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
     const budget_ns = @as(u64, cfg.handler_ms) * std.time.ns_per_ms;
 
     var events: [4]sys.Event = undefined;
+    var call_err: [config.text_max]u8 = undefined;
     while (true) {
         const n = sys.epollWait(ep, &events, 1000) catch |e| {
             log.err("epoll wait: {s}", .{sys.errText(e)});
@@ -229,16 +238,15 @@ pub fn main(init: std.process.Init.Minimal) u8 {
                             const payload_z = berry_api.zcopy(&z.payload, e.payloadSlice());
                             const filter_z = berry_api.zcopy(&z.filter, e.filterSlice());
                             const which: []const u8 = if (e.kind == @backingInt(messages.BerryEvent.Op.ntfy)) "ntfy" else "mqtt";
-                            if (!berry_api.callGlobal(&vm, "_tc002_dispatch", &.{
+                            if (berry_api.callGlobal(&vm, "_tc002_dispatch", &.{
                                 .{ .text = if (std.mem.eql(u8, which, "ntfy")) "ntfy" else "mqtt" },
                                 .{ .text = topic_z },
                                 .{ .text = payload_z },
                                 // the filter that matched, so a handler registered with
                                 // `tc002.subscribe(filter, f)` hears only its own topics
                                 .{ .text = filter_z },
-                            }, budget_ns)) {
-                                log.warn("a {s} handler failed: {s}", .{ which, vm.errorText() });
-                                vm.clearError();
+                            }, budget_ns, &call_err)) |why| {
+                                log.warn("a {s} handler failed: {s}", .{ which, why });
                             }
                         },
                         .input => |i| {
@@ -248,14 +256,13 @@ pub fn main(init: std.process.Init.Minimal) u8 {
                             const event = messages.enumFromInt(actions.EdgeEvent, i.event) orelse continue;
                             // the first argument is the event *name* the script registered under;
                             // the control and the edge follow it
-                            if (!berry_api.callGlobal(&vm, "_tc002_dispatch", &.{
+                            if (berry_api.callGlobal(&vm, "_tc002_dispatch", &.{
                                 .{ .text = "button" },
                                 .{ .text = @tagName(control) },
                                 .{ .text = @tagName(event) },
                                 .{ .int = i.steps },
-                            }, budget_ns)) {
-                                log.warn("a button handler failed: {s}", .{vm.errorText()});
-                                vm.clearError();
+                            }, budget_ns, &call_err)) |why| {
+                                log.warn("a button handler failed: {s}", .{why});
                             }
                         },
                         .stop => {
@@ -270,9 +277,10 @@ pub fn main(init: std.process.Init.Minimal) u8 {
                     const now = sys.monotonicNs();
                     const elapsed_ms = (now -| last_tick) / std.time.ns_per_ms;
                     last_tick = now;
-                    if (elapsed_ms > 0 and !berry_api.callGlobal(&vm, "_tc002_tick", &.{.{ .int = @intCast(elapsed_ms) }}, budget_ns)) {
-                        log.warn("a timer failed: {s}", .{vm.errorText()});
-                        vm.clearError();
+                    if (elapsed_ms > 0) {
+                        if (berry_api.callGlobal(&vm, "_tc002_tick", &.{.{ .int = @intCast(elapsed_ms) }}, budget_ns, &call_err)) |why| {
+                            log.warn("a timer failed: {s}", .{why});
+                        }
                     }
                     if (now >= next_report) {
                         report();

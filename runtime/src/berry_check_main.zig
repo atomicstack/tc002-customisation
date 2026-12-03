@@ -29,7 +29,8 @@ pub fn main() u8 {
     const status = vm.run("check", "import string print(string.format('berry %s on the device', '6e6e621'))");
     if (status != .ok) {
         _ = sys.write(2, "berry: the check script failed: ") catch {};
-        _ = sys.write(2, vm.errorText()) catch {};
+        var text_buf: [256]u8 = undefined;
+        _ = sys.write(2, vm.failureText(status, &text_buf)) catch {};
         _ = sys.write(2, "\n") catch {};
         return 1;
     }
