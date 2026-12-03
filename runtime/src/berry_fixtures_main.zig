@@ -194,7 +194,7 @@ pub fn main(init: std.process.Init) !void {
         // the same bindings berryd installs, with the messages recorded instead of sent
         emitted_len = 0;
         berry_api.emit = record;
-        berry_api.doc = .{};
+        berry_api.reset();
         berry_api.register(&vm);
         var prelude_buf: [256]u8 = undefined;
         var message_buf: [512]u8 = undefined;

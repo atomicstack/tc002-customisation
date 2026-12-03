@@ -45,7 +45,12 @@ fn addBerry(b: *std.Build, m: *std.Build.Module) void {
     m.addCSourceFiles(.{
         .root = b.path("vendor/berry"),
         .files = &berry_sources,
-        .flags = &.{ "-std=c99", "-Os", "-Wall", "-Wextra" },
+        // zig compiles c in a safe build with the undefined-behaviour sanitizer in trap mode,
+        // which is right for c we wrote and wrong for an interpreter: it turns a script's
+        // arithmetic into our crash. `9223372036854775807 + 1`, `1 << 70` and `int(1e30)` each
+        // ended the process with a trap instruction. berry's integers are meant to wrap, so
+        // wrapping is made the defined behaviour (-fwrapv) and the traps are switched off.
+        .flags = &.{ "-std=c99", "-Os", "-Wall", "-Wextra", "-fwrapv", "-fno-sanitize=undefined" },
     });
 }
 

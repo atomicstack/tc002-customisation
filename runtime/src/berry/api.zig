@@ -34,6 +34,8 @@ extern fn be_isnil(vm: *Bvm, index: c_int) bool;
 extern fn be_isint(vm: *Bvm, index: c_int) bool;
 extern fn be_isstring(vm: *Bvm, index: c_int) bool;
 extern fn be_isnumber(vm: *Bvm, index: c_int) bool;
+extern fn be_isreal(vm: *Bvm, index: c_int) bool;
+extern fn be_toreal(vm: *Bvm, index: c_int) f64;
 extern fn be_toint(vm: *Bvm, index: c_int) i64;
 extern fn be_tostring(vm: *Bvm, index: c_int) [*:0]const u8;
 extern fn be_strlen(vm: *Bvm, index: c_int) c_int;
@@ -65,11 +67,35 @@ fn send(msg: messages.Message) void {
 
 // -- argument helpers
 
+/// a number argument as an integer; `fallback` when it is absent or not a number at all.
+///
+/// berry has two number types and a script does not choose between them: `52 / 2.0` is a real.
+/// `be_toint` does not convert one, it reads the value's storage as though it held an integer,
+/// so a real has to be asked for as a real. one too large for an integer saturates, which every
+/// caller's range check then refuses. true and false count as 1 and 0, because that is what a
+/// script passes where the api says "filled" or "loop".
 fn argInt(vm: *Bvm, index: c_int, fallback: i64) i64 {
     if (index > be_top(vm)) return fallback;
-    if (!be_isnumber(vm, index)) return fallback;
-    return be_toint(vm, index);
+    if (be_isint(vm, index)) return be_toint(vm, index);
+    if (be_isbool(vm, index)) return @intFromBool(be_tobool(vm, index));
+    if (be_isreal(vm, index)) {
+        const r = be_toreal(vm, index);
+        if (r != r) return fallback; // nan
+        const limit: f64 = 4611686018427387904.0; // 2^62, exactly representable
+        if (r >= limit) return 1 << 62;
+        if (r <= -limit) return -(1 << 62);
+        return @intFromFloat(r);
+    }
+    return fallback;
 }
+
+/// a coordinate or a size: whatever fits the sixteen bits a document stores it in. null means
+/// the script asked for somewhere a document cannot say, and the caller refuses.
+fn argCoord(vm: *Bvm, index: c_int, fallback: i16) ?i16 {
+    return std.math.cast(i16, argInt(vm, index, fallback));
+}
+
+const bad_coord = "a coordinate or size is -32768 to 32767";
 
 fn argText(vm: *Bvm, index: c_int) []const u8 {
     if (index > be_top(vm) or !be_isstring(vm, index)) return "";
@@ -86,7 +112,8 @@ fn argColour(vm: *Bvm, index: c_int, fallback: [3]u8) [3]u8 {
         return .{ @truncate(v >> 16), @truncate(v >> 8), @truncate(v) };
     }
     if (be_isstring(vm, index)) {
-        const text = std.mem.span(be_tostring(vm, index));
+        // the whole value, not the part before a nul: "ff0000\x00junk" is not six characters
+        const text = be_tostring(vm, index)[0..@intCast(be_strlen(vm, index))];
         if (text.len == 6) {
             var out: [3]u8 = undefined;
             for (0..3) |i| {
@@ -169,18 +196,18 @@ fn addElement(v: *Bvm, e: canvas.Element) c_int {
 
 fn pixelFn(vm: ?*Bvm) callconv(.c) c_int {
     const v = vm.?;
-    const x: i16 = @intCast(argInt(v, 1, 0));
-    const y: i16 = @intCast(argInt(v, 2, 0));
+    const x: i16 = argCoord(v, 1, 0) orelse return refuse(v, bad_coord);
+    const y: i16 = argCoord(v, 2, 0) orelse return refuse(v, bad_coord);
     const colour = argColour(v, 3, .{ 255, 255, 255 });
     return addElement(v, .{ .box = .{ .x = x, .y = y, .w = 1, .h = 1 }, .colour = colour, .body = .pixel });
 }
 
 fn rectFn(vm: ?*Bvm) callconv(.c) c_int {
     const v = vm.?;
-    const x: i16 = @intCast(argInt(v, 1, 0));
-    const y: i16 = @intCast(argInt(v, 2, 0));
-    const w: i16 = @intCast(argInt(v, 3, 1));
-    const h: i16 = @intCast(argInt(v, 4, 1));
+    const x: i16 = argCoord(v, 1, 0) orelse return refuse(v, bad_coord);
+    const y: i16 = argCoord(v, 2, 0) orelse return refuse(v, bad_coord);
+    const w: i16 = argCoord(v, 3, 1) orelse return refuse(v, bad_coord);
+    const h: i16 = argCoord(v, 4, 1) orelse return refuse(v, bad_coord);
     const colour = argColour(v, 5, .{ 255, 255, 255 });
     const filled = argInt(v, 6, 0) != 0;
     return addElement(v, .{ .box = .{ .x = x, .y = y, .w = w, .h = h }, .colour = colour, .body = .{ .rect = .{ .filled = filled } } });
@@ -188,8 +215,8 @@ fn rectFn(vm: ?*Bvm) callconv(.c) c_int {
 
 fn textFn(vm: ?*Bvm) callconv(.c) c_int {
     const v = vm.?;
-    const x: i16 = @intCast(argInt(v, 1, 0));
-    const y: i16 = @intCast(argInt(v, 2, 0));
+    const x: i16 = argCoord(v, 1, 0) orelse return refuse(v, bad_coord);
+    const y: i16 = argCoord(v, 2, 0) orelse return refuse(v, bad_coord);
     const text = argText(v, 3);
     if (text.len == 0) return refuse(v, "text needs something to say");
     if (!face.validText(text)) return refuse(v, "text must be utf-8 without control characters but a newline");
@@ -219,8 +246,8 @@ fn textWidthFn(vm: ?*Bvm) callconv(.c) c_int {
 
 fn iconFn(vm: ?*Bvm) callconv(.c) c_int {
     const v = vm.?;
-    const x: i16 = @intCast(argInt(v, 1, 0));
-    const y: i16 = @intCast(argInt(v, 2, 0));
+    const x: i16 = argCoord(v, 1, 0) orelse return refuse(v, bad_coord);
+    const y: i16 = argCoord(v, 2, 0) orelse return refuse(v, bad_coord);
     const name = argText(v, 3);
     const index = icons.indexOf(name) orelse return refuse(v, "no icon by that name");
     const colour = argColour(v, 4, .{ 255, 255, 255 });
@@ -365,8 +392,9 @@ pub const prelude =
     \\tc002.notify = _tc002_notify
     \\tc002.dismiss = _tc002_dismiss
     \\tc002.subscribe = def (filter, f)
+    \\  var r = _tc002_subscribe(filter)
     \\  if f != nil tc002.on('mqtt:' + filter, f) end
-    \\  return _tc002_subscribe(filter)
+    \\  return r
     \\end
     \\tc002.unsubscribe = def (filter)
     \\  if tc002._handlers.contains('mqtt:' + filter) tc002._handlers.remove('mqtt:' + filter) end
@@ -392,8 +420,15 @@ pub const prelude =
     \\  tc002._handlers[event].push([f, 0])
     \\  return size(tc002._handlers[event])
     \\end
-    \\tc002.every = def (ms, f) tc002._timers.push([ms, f, ms]) end
-    \\tc002.after = def (ms, f) tc002._timers.push([0, f, ms]) end
+    \\tc002._timer = def (ms, f, again)
+    \\  if type(ms) == 'real' ms = int(ms) end
+    \\  if type(ms) != 'int' raise 'value_error', 'a timer needs a number of milliseconds' end
+    \\  if ms < 0 || (again && ms == 0) raise 'value_error', 'a timer cannot run that often' end
+    \\  if type(f) != 'function' && type(f) != 'instance' raise 'value_error', 'a timer needs a function to call' end
+    \\  tc002._timers.push([again ? ms : 0, f, ms])
+    \\end
+    \\tc002.every = def (ms, f) tc002._timer(ms, f, true) end
+    \\tc002.after = def (ms, f) tc002._timer(ms, f, false) end
     \\tc002._dispatch = def (event, a, b, c)
     \\  var extra = 0
     \\  if event == 'mqtt' && type(c) == 'string' && c != ''
@@ -430,8 +465,16 @@ pub const prelude =
     \\  var ran = 0
     \\  while i < size(tc002._timers)
     \\    var t = tc002._timers[i]
-    \\    t[2] -= elapsed_ms
-    \\    if t[2] <= 0
+    \\    var due = false
+    \\    try
+    \\      t[2] -= elapsed_ms
+    \\      due = t[2] <= 0
+    \\    except ..
+    \\      print('a timer was not a timer and has been dropped')
+    \\      tc002._timers.remove(i)
+    \\      continue
+    \\    end
+    \\    if due
     \\      try
     \\        t[1]()
     \\        ran += 1
@@ -453,6 +496,17 @@ pub const prelude =
     \\_tc002_tick = tc002._tick
     \\_tc002_timers = def () return size(tc002._timers) end
 ;
+
+/// forget everything the bindings hold between calls: the document being built and the frame
+/// stream's sequence. berryd never needs this, because a new vm there is a new process; a test
+/// harness that starts one vm after another in the same process does, or one fixture's frames
+/// are counted in the next one's sequence numbers.
+pub fn reset() void {
+    doc = .{};
+    stream_state = .{};
+    stream_seq = 0;
+    last_push_ns = 0;
+}
 
 /// register every native. the caller then runs `prelude` to make the modules.
 pub fn register(vm: *vm_mod.Vm) void {

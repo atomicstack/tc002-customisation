@@ -23,7 +23,7 @@ fn start(source: []const u8) !berry.Vm {
     berry.sink = quiet;
     berry.clock = null;
     api.emit = drop;
-    api.doc = .{};
+    api.reset();
     var vm = berry.Vm.init() orelse return error.NoVm;
     api.register(&vm);
     try std.testing.expectEqual(berry.Status.ok, vm.run("prelude", api.prelude));
@@ -223,4 +223,20 @@ test "a script cannot catch the watchdog" {
     try std.testing.expectEqual(stops + 2, berry.stops);
     // and the vm is usable afterwards
     try std.testing.expect(call(&vm, "_catch", &one) == false);
+}
+
+test "true and false are accepted where a script says yes or no" {
+    var vm = try start(
+        \\panel.clear()
+        \\panel.rect(0, 0, 5, 5, 0xff0000, true)
+        \\panel.rect(0, 0, 5, 5, 0xff0000, false)
+        \\panel.rect(0, 0, 5, 5, 0xff0000, 1)
+        \\panel.rect(0, 0, 5, 5, 0xff0000)
+    );
+    defer vm.deinit();
+    // `true` was read as "not a number" and fell back to the default, an outline
+    try std.testing.expect(api.doc.elements[0].body.rect.filled);
+    try std.testing.expect(!api.doc.elements[1].body.rect.filled);
+    try std.testing.expect(api.doc.elements[2].body.rect.filled);
+    try std.testing.expect(!api.doc.elements[3].body.rect.filled);
 }
