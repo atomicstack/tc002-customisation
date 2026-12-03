@@ -6,6 +6,11 @@ refuses a version this file does not know. the github releases carry the same no
 
 ## unreleased
 
+- **the runtime is built with zig 0.17.1**, pinned exactly, up from 0.17.0. it is a patch
+  release and nothing in the tree had to change for it: every build step and every host suite
+  passes as it stood. 0.17.1 also fixes the `std.debug.simple_panic` function that
+  `src/sys/panic.zig` works around; the workaround is still in place.
+
 - **a berry script with a timer no longer stops after about 24 minutes.** every call the runtime
   made into a script left the call's arguments on berry's stack: one slot per timer tick, four per
   button, mqtt or ntfy event. at ten ticks a second the stack grew until it had eaten the whole
@@ -91,6 +96,7 @@ refuses a version this file does not know. the github releases carry the same no
   looped hung it until the supervisor noticed. the conversion now runs as a protected call with
   the same time budget as the snippet, and a failure comes back as a failed eval with the reason.
 
+||||||| parent of 7fe0b1d (the runtime is built with zig 0.17.1)
 - **the web UI's preview caption no longer counts the pixels that differ from the panel.** it was
   a debugging figure. the comparison still runs, and `shadowNote()` in the browser's devtools
   console reports it.

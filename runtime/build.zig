@@ -3,7 +3,7 @@ const builtin = @import("builtin");
 
 /// the one toolchain this tree is known to build with. every zig release so far has moved
 /// something this file stands on.
-const pinned_zig = "0.17.0";
+const pinned_zig = "0.17.1";
 
 comptime {
     // checked here rather than inside build(): a @panic in build() only runs if build.zig still

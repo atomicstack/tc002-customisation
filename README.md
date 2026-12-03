@@ -247,7 +247,7 @@ by hand it is:
 ```bash
 adb pull /data/tc002/state/credentials/tokens tokens # or let serve.py do it with --adb-pull
 cd runtime && zig build wasm && cd ..                # the preview renderer; start-panel.sh does this for you
-                                                     # (zig 0.17.0 only; $ZIG names it if PATH has another)
+                                                     # (zig 0.17.1 only; $ZIG names it if PATH has another)
 cd panel-v2 && python3 serve.py 8777 --token-file ../tokens
 # open http://127.0.0.1:8777/?host=<device-ip>
 ```

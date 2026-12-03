@@ -15,9 +15,9 @@ in [`../RUNTIME.md`](../RUNTIME.md); this file is the build-and-run reference.**
 
 ## build and test
 
-only zig 0.17.0 is required; the build refuses any other version, and says so as its first
+only zig 0.17.1 is required; the build refuses any other version, and says so as its first
 error rather than as a wall of complaints about somebody else's `std`. where a package manager
-has moved on, take the 0.17.0 build from [ziglang.org/download](https://ziglang.org/download/),
+has moved on, take the 0.17.1 build from [ziglang.org/download](https://ziglang.org/download/),
 and where a script runs the compiler for you (`panel-v2/start-panel.sh`) `ZIG=/path/to/zig` names
 which one.
 
@@ -228,7 +228,9 @@ normal firmware builds embed the checked-in artifacts and do not require python 
   `std.debug.simple_panic` and replaces the one function in it that does not compile (0.17.0's
   `unexpectedErrorCode` discards an error value, which 0.17 made an error) — without it nothing
   targeting the device builds at all, and `std.debug.FullPanic`, the sanctioned alternative,
-  formats its messages and would pull std.fmt into six size-audited binaries. `src/repeat.zig` is
+  formats its messages and would pull std.fmt into six size-audited binaries. 0.17.1 fixed that
+  function, so `panic.zig` could now go back to being a plain re-export; it is left as it is
+  until the binaries have been measured without it. `src/repeat.zig` is
   a comptime string repeater: 0.17 removed `**`, `@splat` replaces it for a single element, and
   nothing replaces it for a longer unit (`"ab" ** 32`, which is how the token tests are written).
   **delete the first as soon as a zig release fixes simple_panic**; the second is permanent.
