@@ -65,14 +65,18 @@ int be_nfunc_open(bvm *vm)
  * the hook is variadic because berry passes an argument for some events; zig cannot define a
  * variadic function, which is the other reason this shim exists.
  */
-extern int tc002_berry_should_stop(void);
+extern int tc002_berry_should_stop(int after_native);
+
+/* TC002_OBS_NATIVE_RETURN in be_vm.c: the hook is also visited each time a native returns */
+#define TC002_OBS_NATIVE_RETURN 100
 
 /* above every status berry defines (berry.h, `enum berrorcode`); `Status.timeout` in vm.zig */
 #define TC002_BE_TIMEOUT 64
 
 static void tc002_obs_hook(bvm *vm, int event, ...)
 {
-    if (event == BE_OBS_VM_HEARTBEAT && tc002_berry_should_stop()) {
+    if ((event == BE_OBS_VM_HEARTBEAT || event == TC002_OBS_NATIVE_RETURN)
+        && tc002_berry_should_stop(event == TC002_OBS_NATIVE_RETURN)) {
         be_throw(vm, TC002_BE_TIMEOUT);
     }
 }

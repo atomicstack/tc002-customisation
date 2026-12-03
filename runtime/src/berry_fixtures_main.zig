@@ -42,6 +42,8 @@ fn captured() []const u8 {
 var fake_now_ns: u64 = 0;
 
 fn steppingClock() u64 {
+    // only the instruction heartbeat moves time here; see `berry.after_native`
+    if (berry.after_native) return fake_now_ns;
     fake_now_ns += std.time.ns_per_ms;
     return fake_now_ns;
 }

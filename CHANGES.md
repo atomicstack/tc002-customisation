@@ -70,7 +70,10 @@ refuses a version this file does not know. the github releases carry the same no
 - **the watchdog also stops a handler that spends its time inside built-in functions.** it
   counted instructions, and a call to a built-in is one instruction however long it runs, so a
   loop around `l.tostring()` or `json.dump(l)` on a long list could run for many seconds past
-  `berry.handler_ms`. the deadline is now checked every 64 built-in calls as well.
+  `berry.handler_ms`. the deadline is now also checked each time a built-in returns. measured on
+  a clock: such a loop used to run until the supervisor killed the engine at two seconds, and
+  is now stopped in 0.8 s with the engine still up. a loop of cheap built-in calls costs 1.3 µs
+  more per call for it.
 
 - **`input()` returns an empty string.** there is no console; it used to return whatever was in
   the memory it had allocated for the answer.

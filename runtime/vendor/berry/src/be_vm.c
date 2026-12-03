@@ -66,15 +66,18 @@
 #endif
 
 /* tc002: the heartbeat above counts instructions, and a call to a native function is one
- * instruction however long the function runs: a loop around `l.tostring()` on a long list ran
- * for 27 s against a 1 s budget before the count came round. so the hook is also visited once
- * every 64 native calls. it is called after the native has returned, where a throw unwinds
- * exactly as one raised by the native itself would. */
+ * instruction however long the function runs. on the device one `l.tostring()` of a
+ * 3000-element list takes 729 ms, seven times the default budget, so a count of native calls
+ * is no better a clock than a count of instructions: at one visit per 64 calls the supervisor's
+ * two-second silence kill arrived first. the hook is visited after every native call. it is
+ * called once the native has returned, where a throw unwinds exactly as one raised by the
+ * native itself would. */
+/* an event of our own, clear of berry's `enum beobshookevents` */
+#define TC002_OBS_NATIVE_RETURN 100
 #if BE_USE_PERF_COUNTERS
-  static unsigned tc002_native_calls;
   #define NATIVE_HEARTBEAT() \
-    if ((++tc002_native_calls & 63) == 0 && vm->obshook != NULL) { \
-        (*vm->obshook)(vm, BE_OBS_VM_HEARTBEAT, vm->counter_ins); \
+    if (vm->obshook != NULL) { \
+        (*vm->obshook)(vm, TC002_OBS_NATIVE_RETURN, vm->counter_ins); \
     }
 #else
   #define NATIVE_HEARTBEAT()

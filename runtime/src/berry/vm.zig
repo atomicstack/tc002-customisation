@@ -113,8 +113,16 @@ pub var deadline_ns: u64 = 0;
 /// how many scripts have been stopped for running too long
 pub var stops: u32 = 0;
 
-export fn tc002_berry_should_stop() c_int {
+/// true while the clock is being read because a native call returned, false when it is the
+/// instruction heartbeat asking. the device's clock does not care. the fixture harness's clock
+/// does: it advances by one tick per reading so that a budget means a number of heartbeats, and
+/// a reading per native call would spend that budget on a script that was merely busy.
+pub var after_native: bool = false;
+
+export fn tc002_berry_should_stop(native: c_int) c_int {
     if (deadline_ns == 0) return 0;
+    after_native = native != 0;
+    defer after_native = false;
     const now = (clock orelse return 0)();
     if (now < deadline_ns) return 0;
     stops +|= 1;
