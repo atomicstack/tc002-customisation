@@ -129,7 +129,6 @@ it. scripts that worked keep working, with three exceptions that now raise inste
   looped hung it until the supervisor noticed. the conversion now runs as a protected call with
   the same time budget as the snippet, and a failure comes back as a failed eval with the reason.
 
-||||||| parent of 7fe0b1d (the runtime is built with zig 0.17.1)
 - **the web UI's preview caption no longer counts the pixels that differ from the panel.** it was
   a debugging figure. the comparison still runs, and `shadowNote()` in the browser's devtools
   console reports it.
