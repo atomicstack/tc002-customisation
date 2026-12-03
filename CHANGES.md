@@ -75,6 +75,13 @@ refuses a version this file does not know. the github releases carry the same no
 - **`input()` returns an empty string.** there is no console; it used to return whatever was in
   the memory it had allocated for the answer.
 
+- **berry is updated to upstream `9f6fbc9`** (11 november; was `6e6e621`, 26 august). seven
+  upstream fixes, all to the compiler and the string library: five register-allocation bugs
+  that made correct scripts compute wrong values (short-circuit operators, an index expression
+  as a key, `:=` into a local, debug info for locals), `string.format` honouring width for `%c`
+  and for long strings, and a decimal literal too large for an integer now being refused
+  before it overflows.
+
 - **`berry eval` of an object can no longer kill or hang the script engine.** the result was
   turned into text outside any protection and after the watchdog was disarmed, and for an object
   that means running its own `tostring()`. one that raised aborted `tc002-berryd`; one that

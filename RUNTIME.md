@@ -2195,7 +2195,7 @@ spawned.
 `panel` api, events, the store, the bounds and how to test a script. what follows
 is only where berryd sits in this runtime.
 
-the interpreter is vendored at `runtime/vendor/berry/` (upstream `6e6e621`, mit,
+the interpreter is vendored at `runtime/vendor/berry/` (upstream `9f6fbc9`, mit,
 with its `coc` output committed). `runtime/vendor/berry/README.md` has the config
 table and what was changed. it is the one binary here that links libc: berry's
 error model is `setjmp`/`longjmp` and it formats reals with `snprintf`.

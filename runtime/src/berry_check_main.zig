@@ -26,7 +26,7 @@ pub fn main() u8 {
     };
     defer vm.deinit();
 
-    const status = vm.run("check", "import string print(string.format('berry %s on the device', '6e6e621'))");
+    const status = vm.run("check", "import string print(string.format('berry %s on the device', '9f6fbc9'))");
     if (status != .ok) {
         _ = sys.write(2, "berry: the check script failed: ") catch {};
         var text_buf: [256]u8 = undefined;

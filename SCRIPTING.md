@@ -13,7 +13,7 @@ turned it on.
 
 | | |
 |---|---|
-| the interpreter | [berry](https://github.com/berry-lang/berry), vendored at `runtime/vendor/berry/` (upstream `6e6e621`, mit, `coc` output committed) |
+| the interpreter | [berry](https://github.com/berry-lang/berry), vendored at `runtime/vendor/berry/` (upstream `9f6fbc9`, mit, `coc` output committed) |
 | the process | `tc002-berryd`, uid 1001, spawned by the supervisor only while `berry.enabled` |
 | where scripts live | `config/scripts.bin` on `/data`, so they survive a power cycle |
 | what it costs | 256 kb of heap by default, one process, and one of the two `link_libc = true` binaries (the other is `tc002-audiod`) |

@@ -275,7 +275,7 @@ normal firmware builds embed the checked-in artifacts and do not require python 
   model, and `snprintf` is how it formats reals. writing those by hand means arm assembly and a
   printf family; zig's static musl supplies them correctly, and the parts actually used measure
   19 kb. `tc002-audiod` links libc too, and is dynamic; the rest are unchanged.
-  `runtime/vendor/berry/` holds upstream `6e6e621` with its `coc` output committed (builds never
+  `runtime/vendor/berry/` holds upstream `9f6fbc9` with its `coc` output committed (builds never
   need python, exactly as `src/scene/zones.zig` never needs zoneinfo), `be_filelib.c` deleted, and
   four entry points in `port/be_port.c` that refuse rather than pretend -- `open()` raises
   `io_error`. the trimmed interpreter is **205 kb** of armv7 image at `-Os`.

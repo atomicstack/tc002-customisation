@@ -83,6 +83,9 @@ cp ~/git_tree/berry/src/*.c ~/git_tree/berry/src/*.h vendor/berry/src/
 rm vendor/berry/src/be_filelib.c
 cp ~/git_tree/berry/LICENSE vendor/berry/LICENSE
 cp ~/git_tree/berry/default/be_modtab.c vendor/berry/port/be_modtab.c
+# re-apply the patches listed under "patches to upstream's sources": `git diff` shows what the
+# copy just overwrote, and each patch is marked `tc002:`. a patch upstream has since made its
+# own can be dropped, with its row in the table.
 # re-apply the conf changes above against the new default/berry_conf.h, then:
 tools/gen-berry-const.py
 zig build test-berry && zig build berry-check
