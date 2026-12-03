@@ -114,23 +114,24 @@ fn onScript(vm: *berry.Vm, w: messages.BerryScript, handler_ms: u16) void {
         },
         .delete => _ = scripts.remove(name),
         .eval => {
-            const st = vm.runFor("eval", w.slice(), @as(u64, handler_ms) * std.time.ns_per_ms);
-            const text = switch (st) {
-                // the value the snippet evaluated to. berry's own repl prints a result only when
-                // it is not nil, and "nil" is not something a caller wants shown as output.
-                .ok => blk: {
-                    const v = vm.errorText();
-                    break :blk if (std.mem.eql(u8, v, "nil")) "" else v;
-                },
+            const budget_ns = @as(u64, handler_ms) * std.time.ns_per_ms;
+            const st = vm.runFor("eval", w.slice(), budget_ns);
+            var ok = st == .ok;
+            var text: []const u8 = "";
+            if (!ok) {
                 // a raise, a syntax error and a full heap leave different shapes behind; the
                 // caller wants the message either way
-                else => vm.failureText(st, &text_buf),
-            };
-            send(.{ .berry_result = .{
-                .outcome = if (st == .ok) 0 else 2,
-                .name = w.name,
-                .text = config.Text.init(text[0..@min(text.len, config.text_max)]),
-            } });
+                text = vm.failureText(st, &text_buf);
+            } else {
+                // the value the snippet evaluated to. turning it into text runs the script's own
+                // tostring() for an object, so that can fail too, and then the reason is the text.
+                // berry's own repl prints a result only when it is not nil, and "nil" is not
+                // something a caller wants shown as output.
+                const shown = vm.show(budget_ns, &text_buf);
+                ok = shown.ok;
+                text = if (shown.ok and std.mem.eql(u8, shown.text, "nil")) "" else shown.text;
+            }
+            send(.{ .berry_result = .{ .outcome = if (ok) 0 else 2, .name = w.name, .text = config.Text.init(text) } });
         },
         .reload => runAutoexec(vm, handler_ms),
     }

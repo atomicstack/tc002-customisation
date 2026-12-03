@@ -462,6 +462,10 @@ pub fn register(vm: *vm_mod.Vm) void {
 extern fn be_getglobal(vm: *Bvm, name: [*:0]const u8) bool;
 extern fn be_pushstring(vm: *Bvm, str: [*:0]const u8) void;
 extern fn be_pcall(vm: *Bvm, argc: c_int) c_int;
+extern fn be_call(vm: *Bvm, argc: c_int) void;
+extern fn be_pop(vm: *Bvm, n: c_int) void;
+extern fn be_stack_require(vm: *Bvm, count: c_int) void;
+extern fn be_pushntvfunction(vm: *Bvm, f: *const fn (vm: ?*Bvm) callconv(.c) c_int) void;
 
 test "a nul-terminated copy hands over the bytes, not the address of the pointer holding them" {
     // berry takes `[*:0]const u8`, so every string handed to it is copied and terminated first.
@@ -490,25 +494,54 @@ pub fn zcopy(buf: []u8, s: []const u8) [*:0]const u8 {
 /// here needs to pass it
 pub const Arg = union(enum) { none, int: i64, text: [*:0]const u8 };
 
+/// the call `enter` is to make. static because a native function takes only the vm, and berryd
+/// makes one call at a time.
+var pending_name: [*:0]const u8 = "";
+var pending_args: []const Arg = &.{};
+
+/// the most arguments one call may carry. berry guarantees a native `BE_STACK_FREE_MIN` (10)
+/// free slots, and `enter` asks for what it needs besides.
+pub const max_args = 8;
+
+/// looks the function up, pushes the arguments and calls it -- from inside berry, as a native.
+/// all three can allocate: a name berry has not interned, a payload of several kilobytes. when
+/// the heap is full berry answers an allocation by throwing, and a throw needs a protected call
+/// to land in. done from zig, outside one, there is none and berry aborts the process: a script
+/// that hoarded memory used to take berryd down with the next large mqtt message. here the
+/// throw lands in `callGlobal`'s `be_pcall` like any other failure.
+fn enter(v: ?*Bvm) callconv(.c) c_int {
+    const vm = v.?;
+    const args = pending_args;
+    be_stack_require(vm, @intCast(args.len + 2));
+    if (!be_getglobal(vm, pending_name)) be_raise(vm, "tc002_error", "no such function");
+    for (args) |a| switch (a) {
+        .none => be_pushnil(vm),
+        .int => |n| be_pushint(vm, n),
+        .text => |t| be_pushstring(vm, t),
+    };
+    be_call(vm, @intCast(args.len));
+    be_pop(vm, @intCast(args.len)); // be_call leaves the arguments above the return value
+    return be_returnvalue(vm);
+}
+
 /// call a global berry function with these arguments, under the watchdog's deadline. returns
 /// null when the call returned, and otherwise what went wrong, copied into `err`.
 ///
-/// the stack is as deep afterwards as it was before, however the call ended. `be_pcall` leaves
-/// the arguments above the return value, and what a failure adds on top depends on the failure,
-/// so nothing is counted here: the depth is read first and restored last.
+/// the stack is as deep afterwards as it was before, however the call ended. what a failure
+/// leaves behind depends on the failure, so nothing is counted here: the depth is read first and
+/// restored last.
 pub fn callGlobal(vm: *vm_mod.Vm, name: [*:0]const u8, args: []const Arg, budget_ns: u64, err: []u8) ?[]const u8 {
+    std.debug.assert(args.len <= max_args);
     const base = vm.top();
     defer vm.settle(base);
-    // be_getglobal pushes nil for a name it does not know, so this path has something to drop too
-    if (!be_getglobal(vm.handle, name)) return "no such function";
-    for (args) |a| switch (a) {
-        .none => be_pushnil(vm.handle),
-        .int => |v| be_pushint(vm.handle, v),
-        .text => |t| be_pushstring(vm.handle, t),
-    };
+    pending_name = name;
+    pending_args = args;
+    defer pending_args = &.{};
+    // pushing a native function is a store into a slot berry already owns; it cannot fail
+    be_pushntvfunction(vm.handle, enter);
     if (vm_mod.clock) |f| vm_mod.deadline_ns = f() + budget_ns;
     defer vm_mod.deadline_ns = 0;
-    const st: vm_mod.Status = @fromBackingInt(@intCast(be_pcall(vm.handle, @intCast(args.len))));
+    const st: vm_mod.Status = @fromBackingInt(@intCast(be_pcall(vm.handle, 0)));
     if (st == .ok) return null;
     return vm.failureText(st, err);
 }

@@ -101,7 +101,7 @@ test "a failed call says what failed, not what happened to be on the stack" {
     try std.testing.expectEqualStrings("value_error: bad", failure(&vm, "_raise4", &four));
     // nothing is left behind when memory runs out; this was once reported as "100", the argument
     try std.testing.expectEqualStrings("out of memory", failure(&vm, "_hog1", &one));
-    try std.testing.expectEqualStrings("no such function", failure(&vm, "_absent", &one));
+    try std.testing.expectEqualStrings("tc002_error: no such function", failure(&vm, "_absent", &one));
 }
 
 test "the vm still works after a call ran it out of memory" {
@@ -109,4 +109,84 @@ test "the vm still works after a call ran it out of memory" {
     defer vm.deinit();
     for (0..3) |_| try std.testing.expect(!call(&vm, "_hog1", &one));
     try std.testing.expect(call(&vm, "_ok4", &four));
+}
+
+/// keeps everything it is given, which is how a script comes to leave the heap full between
+/// events
+const hoarder =
+    \\var hoard = []
+    \\def _more(a) hoard.push('x' * 1000 + str(hoard.size())) end
+    \\def _seen(kind, topic, payload, filter) return size(payload) end
+;
+
+test "an event too big for what is left of the heap fails the call, not the process" {
+    var vm = try start(hoarder);
+    defer vm.deinit();
+    const base = vm.top();
+    // a kilobyte at a time until berry refuses: what is left is then less than a kilobyte
+    var filled = false;
+    for (0..1000) |_| {
+        if (call(&vm, "_more", &one)) continue;
+        filled = true;
+        break;
+    }
+    try std.testing.expect(filled);
+
+    var payload: [8192:0]u8 = undefined;
+    @memset(&payload, 'p');
+    const args = [_]api.Arg{ .{ .text = "mqtt" }, .{ .text = "a/topic" }, .{ .text = &payload }, .{ .text = "a/#" } };
+    try std.testing.expectEqualStrings("out of memory", failure(&vm, "_seen", &args));
+    try std.testing.expectEqual(base, vm.top());
+}
+
+const objects =
+    \\class Plain def tostring() return 'a plain thing' end end
+    \\class Raises def tostring() raise 'value_error', 'no text for you' end end
+    \\class Loops def tostring() while true end end end
+;
+
+fn evalShown(vm: *berry.Vm, source: []const u8, buf: []u8) !berry.Vm.Shown {
+    try std.testing.expectEqual(berry.Status.ok, vm.run("eval", source));
+    return vm.show(budget_ns, buf);
+}
+
+var fake_ns: u64 = 0;
+fn steppingClock() u64 {
+    fake_ns += std.time.ns_per_ms;
+    return fake_ns;
+}
+
+test "an eval's result is shown as berry prints it" {
+    var vm = try start(objects);
+    defer vm.deinit();
+    var buf: [128]u8 = undefined;
+    const base = vm.top();
+    try std.testing.expectEqualStrings("42", (try evalShown(&vm, "return 6 * 7", &buf)).text);
+    vm.settle(base);
+    try std.testing.expectEqualStrings("[1, 2, 3]", (try evalShown(&vm, "return [1, 2, 3]", &buf)).text);
+    vm.settle(base);
+    try std.testing.expectEqualStrings("a plain thing", (try evalShown(&vm, "return Plain()", &buf)).text);
+    vm.settle(base);
+    try std.testing.expectEqualStrings("nil", (try evalShown(&vm, "var x = 1", &buf)).text);
+    vm.settle(base);
+}
+
+test "a result whose tostring raises is a failed eval, not a dead process" {
+    var vm = try start(objects);
+    defer vm.deinit();
+    var buf: [128]u8 = undefined;
+    const shown = try evalShown(&vm, "return Raises()", &buf);
+    try std.testing.expect(!shown.ok);
+    try std.testing.expectEqualStrings("value_error: no text for you", shown.text);
+}
+
+test "a result whose tostring never returns is stopped by the watchdog" {
+    var vm = try start(objects);
+    defer vm.deinit();
+    berry.clock = steppingClock;
+    defer berry.clock = null;
+    var buf: [128]u8 = undefined;
+    const shown = try evalShown(&vm, "return Loops()", &buf);
+    try std.testing.expect(!shown.ok);
+    try std.testing.expect(std.mem.startsWith(u8, shown.text, "timeout"));
 }

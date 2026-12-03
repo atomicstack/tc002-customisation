@@ -32,6 +32,9 @@ extern fn be_pcall(vm: *Bvm, argc: c_int) c_int;
 extern fn be_pop(vm: *Bvm, n: c_int) void;
 extern fn be_tostring(vm: *Bvm, index: c_int) [*:0]const u8;
 extern fn be_top(vm: *Bvm) c_int;
+extern fn be_pushvalue(vm: *Bvm, index: c_int) void;
+extern fn be_returnvalue(vm: *Bvm) c_int;
+extern fn be_pushntvfunction(vm: *Bvm, f: *const fn (vm: ?*Bvm) callconv(.c) c_int) void;
 extern fn be_isstring(vm: *Bvm, index: c_int) bool;
 extern fn be_isnil(vm: *Bvm, index: c_int) bool;
 extern fn be_typename(vm: *Bvm, index: c_int) [*:0]const u8;
@@ -171,9 +174,39 @@ pub const Vm = struct {
         return self.run(name, source);
     }
 
-    /// the value a successful `run` left on top of the stack, as berry prints it.
-    pub fn errorText(self: *Vm) []const u8 {
-        return std.mem.span(be_tostring(self.handle, -1));
+    /// the value on top of the stack as berry would print it, copied into `buf`. when producing
+    /// the text failed, `ok` is false and the text is the reason. this is how an eval's result is
+    /// read.
+    ///
+    /// turning a value into text is not a read. an instance answers through its own `tostring()`
+    /// method, which is the script's code, and anything else that is not already a string needs
+    /// an allocation. so the conversion runs as a protected call under the watchdog, like every
+    /// other piece of script: `tc002 berry eval` of an object whose `tostring()` raised used to
+    /// abort berryd, and one whose `tostring()` looped hung it for good, because by then the
+    /// deadline had been disarmed.
+    pub fn show(self: *Vm, budget_ns: u64, buf: []u8) Shown {
+        const base = self.top();
+        defer self.settle(base);
+        be_pushntvfunction(self.handle, showNative);
+        be_pushvalue(self.handle, -2);
+        if (clock) |f| deadline_ns = f() + budget_ns;
+        defer deadline_ns = 0;
+        const st: Status = @fromBackingInt(@intCast(be_pcall(self.handle, 1)));
+        if (st != .ok) {
+            self.load_failed = false;
+            return .{ .ok = false, .text = self.failureText(st, buf) };
+        }
+        // the result is where the function was, under the argument
+        return .{ .ok = true, .text = clip(buf, self.plainText(-2)) };
+    }
+
+    pub const Shown = struct { ok: bool, text: []const u8 };
+
+    fn showNative(v: ?*Bvm) callconv(.c) c_int {
+        const vm = v.?;
+        _ = be_tostring(vm, 1); // converts the argument where it stands
+        be_pushvalue(vm, 1);
+        return be_returnvalue(vm);
     }
 
     /// the message from a failed `be_pcall`, which is not shaped like a compile failure: berry

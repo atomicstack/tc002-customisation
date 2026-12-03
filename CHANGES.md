@@ -16,6 +16,19 @@ refuses a version this file does not know. the github releases carry the same no
   was the tick's own argument) and now says `out of memory`, and a handler that did
   `raise 'nope'` was logged as `nil` and now says `nope`.
 
+- **a script that fills its heap can no longer take the script engine down with the next event.**
+  the runtime handed an event's topic and payload to berry before the protected call began, and
+  berry aborts the process when an allocation fails with nothing to catch it. so a script that
+  hoarded memory, followed by one large mqtt message, killed `tc002-berryd`. the hand-over now
+  happens inside the protected call, and the event fails with `out of memory` in the log like
+  any other handler failure.
+
+- **`berry eval` of an object can no longer kill or hang the script engine.** the result was
+  turned into text outside any protection and after the watchdog was disarmed, and for an object
+  that means running its own `tostring()`. one that raised aborted `tc002-berryd`; one that
+  looped hung it until the supervisor noticed. the conversion now runs as a protected call with
+  the same time budget as the snippet, and a failure comes back as a failed eval with the reason.
+
 - **the web UI's preview caption no longer counts the pixels that differ from the panel.** it was
   a debugging figure. the comparison still runs, and `shadowNote()` in the browser's devtools
   console reports it.
