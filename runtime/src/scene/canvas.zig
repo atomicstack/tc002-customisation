@@ -443,6 +443,16 @@ fn visible(e: *const Element, elapsed_ms: u64) bool {
 
 // --- drawing ------------------------------------------------------------------------------------
 
+/// the part of a box that is on the panel, as half-open ranges; empty when none of it is
+fn onPanel(x0: i32, y0: i32, w: i32, h: i32) struct { x0: i32, x1: i32, y0: i32, y1: i32 } {
+    return .{
+        .x0 = @max(x0, 0),
+        .x1 = @min(x0 + w, geometry.width),
+        .y0 = @max(y0, 0),
+        .y1 = @min(y0 + h, geometry.height),
+    };
+}
+
 fn setPx(rgb: *geometry.Rgb, x: i32, y: i32, colour: [3]u8) void {
     if (x < 0 or y < 0 or x >= geometry.width or y >= geometry.height) return;
     const o = geometry.pixelOffset(@intCast(x), @intCast(y));
@@ -523,14 +533,17 @@ fn drawText(rgb: *geometry.Rgb, e: *const Element, text: []const u8, colour: [3]
 }
 
 fn drawRect(rgb: *geometry.Rgb, e: *const Element, offset: [2]i32, colour: [3]u8) void {
-    const w = e.box.width(geometry.width - e.box.x);
-    const h = e.box.height(geometry.height - e.box.y);
+    const w = e.box.width(geometry.width - @as(i32, e.box.x));
+    const h = e.box.height(geometry.height - @as(i32, e.box.y));
     const x0: i32 = @as(i32, e.box.x) + offset[0];
     const y0: i32 = @as(i32, e.box.y) + offset[1];
-    var y: i32 = y0;
-    while (y < y0 + h) : (y += 1) {
-        var x: i32 = x0;
-        while (x < x0 + w) : (x += 1) {
+    // only the rows and columns that are on the panel are visited. a box may be sixteen bits
+    // each way, and walking all of one that size is a thousand million pixels to light 832
+    const span = onPanel(x0, y0, w, h);
+    var y: i32 = span.y0;
+    while (y < span.y1) : (y += 1) {
+        var x: i32 = span.x0;
+        while (x < span.x1) : (x += 1) {
             const edge = x == x0 or x == x0 + w - 1 or y == y0 or y == y0 + h - 1;
             if (e.body.rect.filled or edge) setPx(rgb, x, y, colour);
         }
@@ -629,7 +642,7 @@ fn glideMs(e: *const Element) ?u16 {
 
 fn drawBar(rgb: *geometry.Rgb, e: *const Element, permille: u16, offset: [2]i32, colour: [3]u8) void {
     const b = e.body.bar;
-    const w = e.box.width(geometry.width - e.box.x);
+    const w = e.box.width(geometry.width - @as(i32, e.box.x));
     const h = e.box.height(1);
     const x0: i32 = @as(i32, e.box.x) + offset[0];
     const y0: i32 = @as(i32, e.box.y) + offset[1];
@@ -643,10 +656,11 @@ fn drawBar(rgb: *geometry.Rgb, e: *const Element, permille: u16, offset: [2]i32,
     const reach = pm * len; // thousandths of a pixel
     const span = if (soft) @divTrunc(reach, 1000) else @divTrunc(reach + 999, 1000);
     const part: u32 = if (soft) @intCast(@mod(reach, 1000)) else 0;
-    var y: i32 = y0;
-    while (y < y0 + h) : (y += 1) {
-        var x: i32 = x0;
-        while (x < x0 + w) : (x += 1) {
+    const shown = onPanel(x0, y0, w, h);
+    var y: i32 = shown.y0;
+    while (y < shown.y1) : (y += 1) {
+        var x: i32 = shown.x0;
+        while (x < shown.x1) : (x += 1) {
             const p = if (b.vertical) y0 + h - 1 - y else x - x0; // how far along the fill
             const paint = if (p < span) colour else if (p == span and part > 0) mix(b.background, colour, part) else b.background;
             if (!std.meta.eql(paint, [3]u8{ 0, 0, 0 }) or !std.meta.eql(b.background, [3]u8{ 0, 0, 0 })) setPx(rgb, x, y, paint);
@@ -697,8 +711,8 @@ fn drawTile(rgb: *geometry.Rgb, d: *const Document, e: *const Element, sprites: 
     const t = e.body.tile;
     const x0: i32 = @as(i32, e.box.x) + offset[0];
     const y0: i32 = @as(i32, e.box.y) + offset[1];
-    const w = e.box.width(geometry.width - e.box.x);
-    const h = e.box.height(geometry.height - e.box.y);
+    const w = e.box.width(geometry.width - @as(i32, e.box.x));
+    const h = e.box.height(geometry.height - @as(i32, e.box.y));
     // a tile is one line of label and one of value: a newline in either reads as a space
     var label_buf: [text_pool]u8 = undefined;
     var value_buf: [text_pool]u8 = undefined;
@@ -755,8 +769,8 @@ fn drawSparkline(rgb: *geometry.Rgb, d: *const Document, e: *const Element, offs
     const s = e.body.sparkline;
     const samples = d.dataOf(s.span);
     if (samples.len == 0) return;
-    const w = e.box.width(geometry.width - e.box.x);
-    const h = e.box.height(geometry.height - e.box.y);
+    const w = e.box.width(geometry.width - @as(i32, e.box.x));
+    const h = e.box.height(geometry.height - @as(i32, e.box.y));
     if (w <= 0 or h <= 0) return;
     const x0: i32 = @as(i32, e.box.x) + offset[0];
     const y0: i32 = @as(i32, e.box.y) + offset[1];
@@ -1114,6 +1128,37 @@ test "a rectangle is an outline unless it is filled, and both clip at the edge" 
     s.doc.elements[0].box = .{ .x = 48, .y = 14, .w = 10, .h = 10 };
     s.render(0, &rgb);
     try std.testing.expectEqual(@as(usize, 4 * 2), lit(&rgb));
+}
+
+test "a box at the far corners of sixteen bits is clipped, not overflowed" {
+    // every element kind sizes itself from `panel width - x` when its box has no width, and that
+    // subtraction was done in the box's own i16: an x of -32768 overflowed it. a document comes
+    // from http and from scripts, and this is the renderer, which runs as root.
+    const corners = [_]Box{
+        .{ .x = -32768, .y = -32768, .w = 0, .h = 0 },
+        .{ .x = -32768, .y = 0, .w = 32767, .h = 32767 },
+        .{ .x = 32767, .y = 32767, .w = 32767, .h = 32767 },
+        .{ .x = -32768, .y = -32768, .w = -32768, .h = -32768 },
+    };
+    var rgb: geometry.Rgb = undefined;
+    for (corners) |box| {
+        var s = State{};
+        const label = try s.doc.addText("a");
+        try s.doc.add(.{ .box = box, .colour = white, .body = .{ .rect = .{ .filled = true } } });
+        try s.doc.add(.{ .box = box, .colour = white, .body = .{ .bar = .{ .value = 50 } } });
+        try s.doc.add(.{ .box = box, .colour = white, .body = .{ .tile = .{ .label = label, .value = label } } });
+        try s.doc.add(.{ .box = box, .colour = white, .body = .{ .text = .{ .span = label } } });
+        try s.doc.add(.{ .box = box, .colour = white, .body = .{ .sparkline = .{ .span = try s.doc.addData(&.{ 1, 2, 3 }) } } });
+        s.render(0, &rgb);
+    }
+    // and a rectangle far larger than the panel that does cross it paints the part that shows
+    var s = State{};
+    try s.doc.add(.{ .box = .{ .x = -32768, .y = -32768, .w = 32767, .h = 32767 }, .colour = white, .body = .{ .rect = .{ .filled = true } } });
+    s.render(0, &rgb);
+    try std.testing.expectEqual(@as(usize, 0), lit(&rgb)); // it ends one short of the origin
+    s.doc.elements[0].box = .{ .x = -32000, .y = -32000, .w = 32767, .h = 32767 };
+    s.render(0, &rgb);
+    try std.testing.expectEqual(@as(usize, geometry.width * geometry.height), lit(&rgb));
 }
 
 test "a line joins its ends with no gaps, whichever way it runs" {

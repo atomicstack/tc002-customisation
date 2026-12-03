@@ -36,6 +36,29 @@ refuses a version this file does not know. the github releases carry the same no
   `value_error`. this is a patch to the vendored interpreter, listed in
   `runtime/vendor/berry/README.md`.
 
+- **a script's arithmetic can no longer stop the script engine.** three separate ways it could:
+  - a coordinate that did not fit sixteen bits (`panel.pixel(40000, 0)`) or **any real number**
+    (`panel.pixel(52 / 2.0, 8)`) passed to `panel.pixel`, `rect`, `text` or `icon`. a real was
+    read as its raw bits, not converted. reals are now truncated, and a coordinate out of range
+    raises `tc002_error`. `tc002.brightness(50.0)` works too; it used to be refused.
+  - integer arithmetic at the edge of 64 bits: `9223372036854775807 + 1`, `1 << 70`,
+    `int(1e30)`. the interpreter's c was being compiled with a sanitizer that turns each of
+    those into a trap. integers now wrap, as berry means them to.
+  - `true` and `false` are accepted where the api says `filled` or `loop`; they were silently
+    read as "no".
+
+- **one bad timer no longer stops every timer.** `tc002.every('soon', f)` used to be accepted,
+  and from then on every tick failed before reaching the timers behind it, ten log lines a
+  second. `tc002.every` and `tc002.after` now raise `value_error` for an interval that is not a
+  number or a callback that is not a function, and a timer that is broken anyway is dropped
+  without taking the others with it.
+
+- **a canvas box at the far corners of its range no longer crashes the renderer.** an element
+  with `x` of -32768 and no width overflowed a sixteen-bit subtraction in `tc002d`, from a
+  `PUT /canvas` as much as from a script, and a rectangle or bar 32767 pixels each way made it
+  walk a thousand million pixels to draw 832. sizes are computed in 32 bits now and the loops
+  visit only what is on the panel.
+
 - **`berry eval` of an object can no longer kill or hang the script engine.** the result was
   turned into text outside any protection and after the watchdog was disarmed, and for an object
   that means running its own `tostring()`. one that raised aborted `tc002-berryd`; one that
