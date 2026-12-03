@@ -6,6 +6,7 @@
  * storage through the api instead.
  */
 #include "berry.h"
+#include "be_exec.h"
 
 BERRY_API void be_writebuffer(const char *buffer, size_t length)
 {
@@ -45,20 +46,31 @@ int be_nfunc_open(bvm *vm)
 
 /* -- the watchdog --------------------------------------------------------------------------
  *
- * berry calls this hook every 2^BE_VM_OBSERVABILITY_SAMPLING instructions. the decision about
- * whether a script has outstayed its welcome belongs to the host, but the *raise* has to happen
- * here: be_raise longjmps back to the enclosing be_pcall, and a longjmp must not cross a zig
+ * berry calls this hook every 2^(BE_VM_OBSERVABILITY_SAMPLING - 1) instructions. the decision
+ * about whether a script has outstayed its welcome belongs to the host, but the *throw* has to
+ * happen here: it longjmps back to the enclosing be_pcall, and a longjmp must not cross a zig
  * frame. so the zig side answers a yes/no question and this file does the jumping.
+ *
+ * it is a throw of a status of our own and not a raise. a raise is an exception, and a script
+ * can catch an exception: `try while true end except .. end` swallowed the timeout, and since
+ * the deadline is disarmed in order to deliver it, whatever the script did next ran with no
+ * watchdog at all. berry rethrows any status that is not BE_EXCEPTION past every except block
+ * (be_except_block_resume), which is how running out of memory already behaves, so this cannot
+ * be caught. the status comes back from be_pcall with nothing left on the stack; vm.zig turns
+ * it into the message.
  *
  * the hook is variadic because berry passes an argument for some events; zig cannot define a
  * variadic function, which is the other reason this shim exists.
  */
 extern int tc002_berry_should_stop(void);
 
+/* above every status berry defines (berry.h, `enum berrorcode`); `Status.timeout` in vm.zig */
+#define TC002_BE_TIMEOUT 64
+
 static void tc002_obs_hook(bvm *vm, int event, ...)
 {
     if (event == BE_OBS_VM_HEARTBEAT && tc002_berry_should_stop()) {
-        be_raise(vm, "timeout", "the script ran longer than it is allowed to");
+        be_throw(vm, TC002_BE_TIMEOUT);
     }
 }
 

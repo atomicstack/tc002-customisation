@@ -34,7 +34,7 @@ fn captured() []const u8 {
 /// a deterministic clock: every reading is one millisecond after the last.
 ///
 /// the watchdog is only ever asked the time from inside berry's observability hook, which fires
-/// every 65,536 instructions, so "a millisecond per reading" makes the budget below mean "stop
+/// every 32,768 instructions, so "a millisecond per reading" makes the budget below mean "stop
 /// after about fifty hook visits". that is worth more than a wall clock here: the test cannot
 /// flake on a loaded machine, and it cannot pass by accident on a fast one. a fixture that never
 /// reaches the hook never advances this clock at all, so it can never be stopped by it.

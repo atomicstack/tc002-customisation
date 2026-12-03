@@ -23,6 +23,19 @@ refuses a version this file does not know. the github releases carry the same no
   happens inside the protected call, and the event fails with `out of memory` in the log like
   any other handler failure.
 
+- **a script can no longer catch the watchdog.** the timeout that stops a handler past
+  `berry.handler_ms` was an ordinary berry exception, so `try while true end except .. end`
+  swallowed it, and because the deadline is disarmed in order to deliver it, the rest of the
+  handler then ran with no limit at all. it is now a failure no `except` sees, like running out
+  of memory. the log line is unchanged.
+
+- **`list.resize()` refuses a size a list cannot have.** the interpreter took any integer. a
+  negative size became the list's length, and each `push` after that wrote outside the list's
+  memory; a huge one did the same through a size calculation that wrapped on a 32-bit device.
+  either was a way for a script to corrupt the script engine's memory. both now raise
+  `value_error`. this is a patch to the vendored interpreter, listed in
+  `runtime/vendor/berry/README.md`.
+
 - **`berry eval` of an object can no longer kill or hang the script engine.** the result was
   turned into text outside any protection and after the watchdog was disarmed, and for an object
   that means running its own `tostring()`. one that raised aborted `tc002-berryd`; one that

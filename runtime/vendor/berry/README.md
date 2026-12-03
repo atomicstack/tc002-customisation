@@ -13,7 +13,7 @@ thing to debug at 60 fps.
 
 | path | provenance |
 |---|---|
-| `src/` | upstream `src/`, verbatim, **except that `be_filelib.c` is deleted** |
+| `src/` | upstream `src/`, verbatim, **except that `be_filelib.c` is deleted** and for the patches listed under "patches to upstream's sources" |
 | `port/berry_conf.h` | ours |
 | `port/be_port.c` | ours |
 | `port/be_modtab.c` | upstream `default/be_modtab.c`, verbatim; its `#if` guards read our conf |
@@ -37,13 +37,22 @@ rather than pretend: `open()` raises `io_error`, the others return failure.
 | `BE_USE_SHARED_LIB` | 0 | no `dlopen` on this device |
 | `BE_USE_DEBUG_MODULE`, `BE_USE_SOLIDIFY_MODULE`, `BE_USE_INTROSPECT_MODULE` | 0 | attack surface for features nothing uses |
 | `BE_DEBUG_SOURCE_FILE` | 0 | four bytes per function for a filename there is no file for |
-| `BE_VM_OBSERVABILITY_SAMPLING` | 16 | an exponent: 2^16 instructions, about 7.8 ms at the 8.4M instructions/s measured on the device, against 125 ms at upstream's 20. it is how a runaway script gets stopped inside a frame |
+| `BE_VM_OBSERVABILITY_SAMPLING` | 16 | an exponent, and berry's macro subtracts one from it: the hook fires every 2^15 instructions, about 3.9 ms at the 8.4M instructions/s measured on the device, against 62 ms at upstream's 20. it is how a runaway script gets stopped inside a frame |
 | `BE_EXPLICIT_MALLOC`, `BE_EXPLICIT_FREE`, `BE_EXPLICIT_REALLOC` | `tc002_berry_*` | the host owns allocation |
 
 everything else keeps upstream's default, deliberately: `string`, `json`, `math`, `time`, `gc`,
 `sys`, `global` and `strict` stay on. trimming further should follow a measurement, not a hunch.
 
 the file also declares the host seam, so every translation unit sees it.
+
+## patches to upstream's sources
+
+every one is marked `tc002:` in the source, has a fixture in `runtime/test/berry/` that fails
+without it, and has to be carried across a re-vendor until upstream has its own fix.
+
+| file | what | why |
+|---|---|---|
+| `src/be_list.c` `be_list_resize` | refuses a count below zero or above 2^24 with `value_error` | upstream takes any integer from `list.resize()`. a negative one became the list's count, so each later `push` wrote 16 bytes below the list's storage, over the allocator's header and the neighbouring block. a large one wrapped the byte count to zero on a 32-bit target, which freed the storage and left the count over a null pointer: `l[i] = v` then wrote to address `i * 16`. fixture: `list_resize.be` |
 
 ## the seam
 

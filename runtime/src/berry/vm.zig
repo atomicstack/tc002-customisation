@@ -20,6 +20,9 @@ pub const Status = enum(c_int) {
     syntax_error = 4,
     exec_error = 5,
     io_error = 6,
+    /// ours, not berry's: what the watchdog throws (TC002_BE_TIMEOUT in port/be_port.c). it is
+    /// a status and not an exception so that no `except` can catch it.
+    timeout = 64,
     _,
 };
 
@@ -96,8 +99,8 @@ export fn tc002_berry_realloc(ptr: ?*anyopaque, size: usize) ?*anyopaque {
 // -- the watchdog
 //
 // a script that loops forever is not a crash: the process stays healthy and simply stops coming
-// back. berry's observability hook fires every 2^16 instructions (see berry_conf.h), which is about
-// 7.8 ms at the 8.4M instructions/s measured on this device, so a deadline is enforced to within
+// back. berry's observability hook fires every 2^15 instructions (see berry_conf.h), which is about
+// 3.9 ms at the 8.4M instructions/s measured on this device, so a deadline is enforced to within
 // one sample of where it was set.
 
 /// the host's clock. a function pointer rather than a direct call because this module is built for
@@ -233,6 +236,7 @@ pub const Vm = struct {
             // prefixing it with the exception's name would only say "syntax_error" in front
             .exception => if (self.load_failed) clip(buf, self.plainText(-1)) else self.exceptText(buf),
             .malloc_fail => "out of memory",
+            .timeout => "timeout: the script ran longer than it is allowed to",
             .exit => "the script called exit",
             else => "the call failed",
         };

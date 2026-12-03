@@ -126,8 +126,20 @@ int be_list_remove(bvm *vm, blist *list, int index)
     return btrue;
 }
 
+/* tc002: the most elements a resize may ask for. the storage is `capacity * sizeof(bvalue)`
+ * bytes held in a size_t, and be_nextsize rounds the count up to a power of two first, so the
+ * bound keeps both inside 32 bits. the heap refuses long before this; it exists so that what is
+ * refused is an allocation and not arithmetic that has already wrapped. */
+#define TC002_LIST_RESIZE_MAX (1 << 24)
+
 void be_list_resize(bvm *vm, blist *list, int count)
 {
+    /* tc002: upstream takes any count. a negative one became the list's count, so the next
+     * push wrote below the storage; a large one wrapped the byte count to zero on a 32-bit
+     * target, which freed the storage and left the count standing over a null pointer. */
+    if (count < 0 || count > TC002_LIST_RESIZE_MAX) {
+        be_raise(vm, "value_error", "list size out of range");
+    }
     if (count != list->count) {
         int newcap = be_nextsize(count);
         if (newcap > list->capacity) {

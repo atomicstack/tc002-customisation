@@ -190,3 +190,37 @@ test "a result whose tostring never returns is stopped by the watchdog" {
     try std.testing.expect(!shown.ok);
     try std.testing.expect(std.mem.startsWith(u8, shown.text, "timeout"));
 }
+
+const catchers =
+    \\def _catch(a)
+    \\  try
+    \\    while true end
+    \\  except ..
+    \\    return 'caught'
+    \\  end
+    \\end
+    \\def _stubborn(a)
+    \\  while true
+    \\    try
+    \\      while true end
+    \\    except ..
+    \\    end
+    \\  end
+    \\end
+;
+
+test "a script cannot catch the watchdog" {
+    var vm = try start(catchers);
+    defer vm.deinit();
+    berry.clock = steppingClock;
+    defer berry.clock = null;
+    const stops = berry.stops;
+    // on the code before this test, `_catch` returned normally: the timeout was an exception
+    // like any other, the deadline had been disarmed to raise it, and whatever the handler did
+    // next ran unwatched. `_stubborn` is the same thing in a loop, and never came back at all.
+    try std.testing.expect(std.mem.startsWith(u8, failure(&vm, "_catch", &one), "timeout"));
+    try std.testing.expect(std.mem.startsWith(u8, failure(&vm, "_stubborn", &one), "timeout"));
+    try std.testing.expectEqual(stops + 2, berry.stops);
+    // and the vm is usable afterwards
+    try std.testing.expect(call(&vm, "_catch", &one) == false);
+}

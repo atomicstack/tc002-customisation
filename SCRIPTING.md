@@ -362,7 +362,7 @@ gate separately.
 | bound | mechanism |
 |---|---|
 | memory | one fixed arena (`berry.heap_kb`, default 256 kb). full, and berry raises; nothing else on the device notices |
-| cpu | berry's observability hook fires every 2¹⁶ instructions — about 7.8 ms here — and stops a handler past `berry.handler_ms` (default 100 ms) |
+| cpu | berry's observability hook fires every 2¹⁵ instructions — about 3.9 ms here — and stops a handler past `berry.handler_ms` (default 100 ms). a script cannot catch this: it is not an exception, so `try … except ..` does not see it and the handler ends there |
 | a wedged vm | berryd reports every second; two seconds of silence and the supervisor kills and restarts it. a script looping forever leaves the process alive and silent, so silence is the only signal there is |
 | a dead script mid-animation | every stream frame carries `frame_timeout_ms`; the panel clears itself |
 | the network | berryd holds no network descriptor: it cannot bind, connect or resolve |
