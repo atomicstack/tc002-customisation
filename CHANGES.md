@@ -4,7 +4,40 @@ what each release of the custom runtime brought, newest first. the headline is t
 the rest is what it took. every release gets a section here before it is cut: `tc002-mkrelease.sh`
 refuses a version this file does not know. the github releases carry the same notes at length.
 
-## unreleased
+## v0.3.8 — mqtt over tls, and a script engine that holds up (2026-12-03)
+
+the largest part of this release is a review of the berry script engine that began with
+issue #10. a stored script could stop the engine, hang it, crash the renderer through a
+canvas document, or read and write the engine's memory; each of those is closed below, with a
+test that failed first, and the engine was then run on a clock with scripts written to break
+it. scripts that worked keep working, with three exceptions that now raise instead:
+`tc002.every`/`tc002.after` given a bad interval or callback, a `panel.*` coordinate outside
+-32768..32767, and `bytes._buffer()`.
+
+- **mqtt can run over tls, checked against a ca you install.** `tls: true` used to be accepted
+  and then refused at connect time. the broker connection is now tls 1.3 (or 1.2) inside
+  `tc002-netd`. the server is checked against one pem ca, sent as `ca` on `PUT /mqtt` and kept
+  beside the tokens, and against the address the clock connected to, which the certificate must
+  carry as an ip subjectAltName; there are no public roots built in. the handshake runs on a
+  worker thread, so the http api keeps answering while a slow or silent broker is tried (it
+  used to stall for up to five seconds per attempt). `GET /mqtt/status` reports `transport`,
+  and the web UI's mqtt card reads `connected · tls` or `connected · plaintext`.
+
+- **an event stream is closed when its token is revoked.** an open `GET /events` stream used
+  to outlive the token it was opened with. streams are rechecked whenever the set of client
+  tokens changes, and one whose token was revoked, rotated or reduced in scope is closed.
+
+- **a script's error text is escaped in the api's error body.** the message of a failing
+  script went into the json unescaped, so a script could shape the response.
+
+- **a forged sntp reply can no longer stop time sync.** a kiss-of-death reply was honoured
+  before its echoed timestamp was checked, so anyone on the lan path could tell the clock to
+  stop asking or to wait longer. the timestamp is checked first now.
+
+- **`tc002-update.sh` no longer reports a good dump as missing `libzkgui.so`** about once in
+  1500 runs: the check raced `grep -q` closing its pipe early (pr #9, wadimk).
+
+- **`TEARDOWN.md`: how the case opens**, with photographs (pr #8, aquarat).
 
 - **the runtime is built with zig 0.17.1**, pinned exactly, up from 0.17.0. it is a patch
   release and nothing in the tree had to change for it: every build step and every host suite
